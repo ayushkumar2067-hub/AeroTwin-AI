@@ -55,7 +55,6 @@ b { font-weight: 600; }
 .chip.sim { background: var(--verify-soft); color: var(--verify); cursor: pointer; }
 .chip.sim::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .chip--quiet { background: var(--surface); color: var(--muted); font-weight: 500; }
-@keyframes popIn { from { opacity: 0; transform: translateY(-4px); } }
 
 /* ---------- Buttons ---------- */
 .btn { position: relative; overflow: hidden; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px;
@@ -651,6 +650,7 @@ body.show-stn .stn__v { opacity: 1; }
   .cc__wind span { display: none; }
   .gets { grid-template-columns: 1fr; }
   .wf__row { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 42px; gap: 8px; }
+  .stn::before { content: ""; position: absolute; inset: -13px; border-radius: 50%; } /* a 40 px finger target round a 14 px ring */
 }
 @media (prefers-reduced-motion: reduce) {
   .pulse::before, .pulse::after, .stn::after { display: none; }

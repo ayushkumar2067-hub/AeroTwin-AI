@@ -61,9 +61,6 @@ class Engine:
                              for t in self.times], dtype=float)
         self.wind_speed = col("wind_speed_10m")
         self.wind_dir = col("wind_direction_10m")
-        self.temp = col("temperature_2m")
-        self.rh = col("relative_humidity_2m")
-        self.rain = col("precipitation")
 
     def _regional(self, points):
         """City average of each CAMS pollutant at every hour, for India's multi-pollutant AQI.
@@ -171,10 +168,8 @@ class Engine:
                 delta[h] = e[m].sum() / (m.sum() + 20.0)   # shrink toward 0
         return beta, delta
 
-    def trend_log(self, road, t, beta=None, delta=None):
-        beta = self.beta if beta is None else beta
-        delta = self.delta if delta is None else delta
-        return beta[0] + beta[1] * road + delta[self.ist_hours[t]]
+    def trend_log(self, road, t):
+        return self.beta[0] + self.beta[1] * road + self.delta[self.ist_hours[t]]
 
     def residuals(self, beta, delta):
         st = self.st
@@ -198,7 +193,6 @@ class Engine:
             ok = ~np.isnan(a) & ~np.isnan(b)
             ac.append(np.corrcoef(a[ok], b[ok])[0, 1] if ok.sum() > 10 else np.nan)
         ac = np.array(ac)
-        self.autocorr = [None if np.isnan(v) else round(float(v), 3) for v in ac]
         cands = np.arange(1, 97)
         ok = ~np.isnan(ac)
         sse = [((ac[ok] - np.exp(-lags[ok] / tau)) ** 2).sum() for tau in cands]
@@ -268,13 +262,12 @@ class Engine:
 
     # ------------------------------------------------------------ frames
     def build_frames(self):
-        g, st = self.grid, self.st
+        g = self.grid
         f_idx = list(range(self.i0 - C.NOWCAST_HOURS + 1, min(self.i0 + C.FORECAST_HOURS, len(self.times) - 1) + 1))
         F, N = len(f_idx), g.n
         self.frame_t = f_idx
         self.f_med = np.zeros((F, N))
         self.f_sd = np.zeros((F, N))
-        self.f_res = np.zeros((F, N))
         self.f_evid = np.zeros((F, N))   # share of local variance explained by stations (0..1)
         self.frame_kind = []
         xy0, r0, w0 = self._slice(self.i0)
@@ -298,7 +291,6 @@ class Engine:
                 kind = "forecast"
             self.f_med[k] = np.exp(base + m)
             self.f_sd[k] = np.sqrt(v)
-            self.f_res[k] = m
             self.f_evid[k] = np.clip(ev, 0, 1)
             self.frame_kind.append(kind)
         z = C.INTERVAL_Z

@@ -35,9 +35,6 @@ const SKEL = '<div class="skel" aria-hidden="true"><i class="lg"></i><i></i><i s
 const AQI_BANDS = [[30, "Good", "#1e9e57"], [60, "Satisfactory", "#7fb93a"], [90, "Moderate", "#e2b100"],
                    [120, "Poor", "#f08a00"], [250, "Very poor", "#d9361c"], [Infinity, "Severe", "#8e1014"]];
 const aqiBand = (v) => AQI_BANDS.find((b) => v <= b[0]);
-// CPCB PM2.5 sub-index (the PM2.5 part of India's AQI), from the 24-hour average
-const PM_BP = [[0, 30, 0, 50], [30, 60, 50, 100], [60, 90, 100, 200], [90, 120, 200, 300], [120, 250, 300, 400], [250, 380, 400, 500]];
-function subIndex(c) { for (const [bl, bh, il, ih] of PM_BP) if (c <= bh) return Math.round(il + ((ih - il) * (c - bl)) / (bh - bl)); return 500; }
 const COMPASS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
 // India's AQI categories by index, coloured like the PM2.5 bands they match
 const AQI_IDX = [50, 100, 200, 300, 400, Infinity];
@@ -49,7 +46,6 @@ const coordText = (la, lo) => `${Math.abs(la).toFixed(4)}° ${la >= 0 ? "N" : "S
 const gmaps = (la, lo) => `https://www.google.com/maps/search/?api=1&query=${la.toFixed(5)},${lo.toFixed(5)}`;
 const KIND_WORD = { school: "school", kindergarten: "kindergarten", hospital: "hospital", clinic: "clinic" };
 const landmarkText = (w) => (w?.landmark ? `${w.landmark.km < 0.15 ? "Next to" : "Near"} ${esc(w.landmark.name)} (${KIND_WORD[w.landmark.kind] || w.landmark.kind}, ${w.landmark.km < 0.1 ? "under 0.1" : w.landmark.km} km)` : "");
-const PIN_I = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5s4.8-4.4 4.8-8.1a4.8 4.8 0 0 0-9.6 0c0 3.7 4.8 8.1 4.8 8.1z" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="6.4" r="1.6" fill="currentColor"/></svg>';
 const COMPASS_S = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const compass = (deg) => COMPASS[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -151,8 +147,6 @@ async function init() {
   S.dist = dist.map((d) => d / dmax);
   S.cityMean = frames.med.map((r) => r.reduce((a, b) => a + b, 0) / r.length);
   S.cityOver = frames.med.map((r) => r.filter((v) => v > meta.threshold).length / r.length);
-  // the city's 24-hour average up to each hour: what the AQI is computed from
-  S.city24 = S.cityMean.map((_, k) => { const w = S.cityMean.slice(Math.max(0, k - 23), k + 1); return w.reduce((a, b) => a + b, 0) / w.length; });
   S.stationCells = new Set(stations.map((s) => s.cell));
   const sim = meta.data_mode === "simulated";
   const badge = $("modeBadge");
@@ -301,9 +295,12 @@ function onMapLoad() {
       if (S.guide && ["recipe", "grade"].includes(S.guide.id)) return guideStation(j);
       selectCell(s.cell, false, { fly: true, zoom: 12.8 });
     });
-    const show = () => { const o = S.stnMarkers[j].getOffset(); pop.setOffset([o.x, o.y - 14]); }, _show = () => pop.setLngLat([s.lon, s.lat]).setHTML(`<b>${fmt(s.latest)} <small>${UNIT}</small></b><span>${esc(s.name)} · ${s.data_type === "simulated" ? "simulated station" : "measured station"}</span>`).addTo(map);
-    const both = () => { _show(); show(); };
-    el.addEventListener("mouseenter", both); el.addEventListener("focus", both);
+    const show = () => { // above the ring, which sits on top of its column
+      const o = S.stnMarkers[j].getOffset();
+      pop.setLngLat([s.lon, s.lat]).setOffset([o.x, o.y - 14])
+        .setHTML(`<b>${fmt(s.latest)} <small>${UNIT}</small></b><span>${esc(s.name)} · ${s.data_type === "simulated" ? "simulated station" : "measured station"}</span>`).addTo(map);
+    };
+    el.addEventListener("mouseenter", show); el.addEventListener("focus", show);
     el.addEventListener("mouseleave", () => pop.remove()); el.addEventListener("blur", () => pop.remove());
     const mk = new maplibregl.Marker({ element: el }).setLngLat([s.lon, s.lat]).addTo(map);
     mk._at = { ll: [s.lon, s.lat], cell: s.cell };
@@ -605,17 +602,17 @@ function cityCard() {
     el.innerHTML = `<div class="cc__top"><p class="eyebrow" style="margin:0">City mean</p><span class="band" id="ccBand"></span></div>
       <div class="cc__v"><b id="ccNum">0</b><span>${UNIT} PM2.5</span></div>
       <p class="sub" id="ccSub"></p>
-      <div class="cc__row"><span class="cc__aqi" title="India's AQI from PM2.5 alone, 24-hour average">AQI <b id="ccAqi">–</b><small id="ccAqiCat"></small></span>
+      <div class="cc__row"><span class="cc__aqi">AQI <b id="ccAqi">–</b><small id="ccAqiCat"></small></span>
         <span class="cc__wind" id="ccWindBox"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path id="ccArrow" d="M8 2 12 13 8 10.4 4 13z" fill="currentColor"/></svg><span id="ccWind"></span></span></div>
       <div id="ccEp"></div>`;
   }
-  const A = S.meta.aqi?.[k], aqi = A ? A.aqi : subIndex(S.city24[k]);
-  $("ccAqi").textContent = aqi;
-  $("ccAqiCat").textContent = A ? `${A.category} · ${POL[A.main]}` : aqiBand(S.city24[k])[1];
-  $("ccAqi").parentElement.style.setProperty("--b", aqiColour(aqi));
-  $("ccAqi").parentElement.title = A ? `India’s AQI: the worst of ${Object.entries(A.sub).map(([p, v]) => `${POL[p]} ${v}`).join(", ")}` : "India’s AQI from PM2.5 alone";
-  const w = S.meta.wind?.[k];
-  if (w) {
+  const A = S.meta.aqi[k];
+  $("ccAqi").textContent = A.aqi;
+  $("ccAqiCat").textContent = `${A.category} · ${POL[A.main]}`;
+  $("ccAqi").parentElement.style.setProperty("--b", aqiColour(A.aqi));
+  $("ccAqi").parentElement.title = `India’s AQI: the worst of ${Object.entries(A.sub).map(([p, v]) => `${POL[p]} ${v}`).join(", ")}`;
+  const w = S.meta.wind[k];
+  {
     $("ccArrow").setAttribute("transform", `rotate(${w[1] + 180} 8 8)`); // the arrow points where the air goes
     $("ccWind").textContent = `Wind ${fmt(w[0], 1)} m/s from ${COMPASS_S[Math.round((((w[1] % 360) + 360) % 360) / 45) % 8]}`;
     $("ccWindBox").title = w[0] < 1.5 ? "Light wind: smoke and dust stay where they are made" : "Wind carries pollution away and spreads it out";
@@ -676,7 +673,7 @@ async function selectCell(i, keepTab, opts = {}) {
   const w = c.where;
   $("cellBody").innerHTML = `
     <header class="place">
-      <span class="place__i">${PIN_I}</span>
+      <span class="place__i">${ICON.map}</span>
       <div><h2 class="place__name">${esc(w.label)}</h2>
         <p>${landmarkText(w) ? landmarkText(w) + " · " : ""}<span class="mono">${coordText(w.lat, w.lon)}</span></p></div>
       <a class="ibtn" href="${gmaps(w.lat, w.lon)}" target="_blank" rel="noopener" aria-label="Open this square in Google Maps (new tab)">Google Maps</a>
@@ -756,6 +753,7 @@ function enter(el) {
   gsap.fromTo(el.children, { y: 10, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.38, stagger: 0.035, ease: "power2.out", clearProps: "transform,opacity,visibility" });
 }
 
+const CHART_TIP = { backgroundColor: "#fff", titleColor: INK, bodyColor: INK, borderColor: "#e6e6e1", borderWidth: 1, padding: 10, displayColors: false };
 if (typeof Chart !== "undefined") {
   Chart.defaults.font.family = "'Reddit Sans', system-ui, sans-serif";
   Chart.defaults.font.size = 11;
@@ -805,8 +803,7 @@ function drawCellChart(c) {
     ] },
     options: { animation: false, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
       plugins: { legend: { display: false },
-        tooltip: { filter: (it) => it.datasetIndex === 2, backgroundColor: "#fff", titleColor: INK, bodyColor: INK, borderColor: "#e6e6e1", borderWidth: 1,
-          padding: 10, displayColors: false, titleFont: { weight: "600" }, bodyFont: { family: "'JetBrains Mono', monospace" },
+        tooltip: { ...CHART_TIP, filter: (it) => it.datasetIndex === 2, titleFont: { weight: "600" }, bodyFont: { family: "'JetBrains Mono', monospace" },
           callbacks: { title: (it) => T[it[0].dataIndex].ist,
                        label: (it) => `${fmt(it.raw)} ${UNIT} (90%: ${fmt(c.series.lo[it.dataIndex])}–${fmt(c.series.hi[it.dataIndex])})` } } },
       scales: { x: { grid: { display: false }, border: { color: "#e6e6e1" },
@@ -820,14 +817,14 @@ function cityStats() {
   const k = S.meta.k0, ev = S.frames.evid[k], n = ev.length;
   const low = ev.filter((v) => v < 0.25).length;
   const peak = Math.max(...S.frames.med.slice(k + 1).map((r) => Math.max(...r)));
-  const w = S.meta.weather_now;
+  const w = S.meta.wind[k];
   $("cityStats").innerHTML = `
     <div class="tile"><b>${n}</b>1 km squares estimated</div>
     <div class="tile"><b>${S.meta.n_stations}</b>stations used</div>
     <div class="tile"><b>${Math.round((low / n) * 100)}<small>%</small></b>of the city has little station evidence</div>
     <div class="tile warn"><b>${fmt(peak)}</b>${UNIT}, highest forecast in 48 h</div>
     <div class="tile"><b>${S.meta.n_facilities.toLocaleString("en-IN")}</b>schools and health sites mapped</div>
-    <div class="tile"><b>${fmt(w.wind_ms, 1)}<small> m/s</small></b>wind from the ${compass(w.wind_from_deg)}</div>`;
+    <div class="tile"><b>${fmt(w[0], 1)}<small> m/s</small></b>wind from the ${compass(w[1])}</div>`;
 }
 
 /* ---------- Warnings ---------- */
@@ -856,8 +853,8 @@ async function loadAlerts(filter = "ALL") {
     <p class="eyebrow">Next 48 hours</p>
     <h2>Warnings for schools and hospitals</h2>
     <div class="tiles tiles--3">
-      <div class="tile warn"><b>${a.counts.WARNING}</b>warnings: likely above ${S.meta.threshold}</div>
-      <div class="tile verify"><b>${a.counts.VERIFY}</b>verify: possible, weak evidence</div>
+      <div class="tile warn"><b>${a.counts.WARNING.toLocaleString("en-IN")}</b>warnings: likely above ${S.meta.threshold} (50% chance or more)</div>
+      <div class="tile verify"><b>${a.counts.VERIFY.toLocaleString("en-IN")}</b>verify: possible (5–50% chance), check first</div>
       <div class="tile"><b>${a.counts.facilities_covered.toLocaleString("en-IN")}</b>sites covered</div>
     </div>
     ${epHtml}
@@ -870,14 +867,14 @@ async function loadAlerts(filter = "ALL") {
           <div class="row" style="justify-content:flex-start"><span class="pill ${x.tier}">${x.tier === "WARNING" ? "Warning" : "Verify"}</span>
             <span class="muted small num">in ${x.lead_h} h · ${esc(dayOf(x.start))} ${hm(x.start)}–${hm(x.end)}</span></div>
           <div class="alert__peak"><b>${fmt(x.peak)}</b><small>peak · ${fmt(x.peak_lo)}–${fmt(x.peak_hi)}</small></div>
-          <p class="hot__where">${PIN_I}${esc(S.grid.names?.[x.cell] || "")}</p>
+          <p class="hot__where">${ICON.map}${esc(S.grid.names?.[x.cell] || "")}</p>
           <p class="names">${names(x)}</p>
         </div>
         <div class="actions">
           <button class="ibtn" type="button" data-action="zoom" data-cell="${x.cell}" aria-label="Show on map">${ICON.map}Map</button>
           <button class="ibtn" type="button" data-action="adv" data-id="${x.id}" data-lang="en" aria-label="Copy the advisory in English">${ICON.copy}Advisory</button>
           <button class="ibtn" type="button" data-action="adv" data-id="${x.id}" data-lang="kn" aria-label="Copy the advisory in Kannada"><span lang="kn">ಕನ್ನಡ</span></button>
-          <span class="pill ${x.confidence}" style="margin-left:auto">${x.confidence} evidence</span>
+          <span class="pill ${x.tier}" style="margin-left:auto" title="Chance PM2.5 goes above ${S.meta.threshold} at the peak hour">${Math.round(x.chance * 100)}% chance</span>
         </div>
         <div class="adv" id="adv-${x.id}" hidden></div>
       </article>`).join("")
@@ -919,7 +916,7 @@ async function loadHotspots() {
       <div class="hot__v"><b>${fmt(x.pm25)}</b><small>${UNIT}</small> <span class="band" style="--b:${b[2]}">${b[1]}</span></div>
       ${spark(x.cell, b[2])}
       <div class="hot__bar"><i style="width:${(x.pm25 / max) * 100}%;background:${b[2]}"></i></div>
-      <p class="hot__where">${PIN_I}${esc(x.where || S.grid.names?.[x.cell] || "")}</p>
+      <p class="hot__where">${ICON.map}${esc(x.where || S.grid.names?.[x.cell] || "")}</p>
       <p class="hot__more">90% ${fmt(x.lo)}–${fmt(x.hi)} · road share ${fmt(x.drivers.road_proximity, 1)} · ${plural(x.facilities, "sensitive site", "sensitive sites")} · station ${x.nearest_station_km} km</p>
       <div class="hot__act"><span>${esc(x.suggested_action)}</span>
         <button class="ibtn" type="button" data-action="zoom" data-cell="${x.cell}" aria-label="Show hotspot ${i + 1} on the map">${ICON.map}Map</button></div></article>`; }).join("")
@@ -938,7 +935,6 @@ function planCost() {
   const k = +$("kInput").value, u = S.meta?.sensor_unit_cost_inr || 60000;
   $("kCost").textContent = `${inr(k * u)} at about ${inr(u)} each`;
 }
-const CHART_TIP = { backgroundColor: "#fff", titleColor: INK, bodyColor: INK, borderColor: "#e6e6e1", borderWidth: 1, padding: 10, displayColors: false };
 function pchart(key, el, cfg) { if (S[key]) S[key].destroy(); S[key] = typeof Chart === "undefined" ? null : new Chart(el, cfg); }
 
 // before any plan: how far each square is from the nearest station, and how many the map is unsure about
@@ -1054,7 +1050,7 @@ async function runPlan(ev) {
         ${p.sites.map((s) => `<article class="card site" id="site-${s.rank}">
           <span class="site__n"><b>${s.rank}</b></span>
           <div>
-            <div class="row"><b>${esc(s.where?.label || (s.place ? "Near " + s.place.name : "Site " + s.rank))}</b><span class="pill high">−${s.gain_pct}% risk</span></div>
+            <div class="row"><b>${esc(s.where?.label || "Site " + s.rank)}</b><span class="pill high">−${s.gain_pct}% risk</span></div>
             <p class="sitewhere">${landmarkText(s.where)}${s.where?.landmark ? " · " : ""}<span class="mono">${coordText(s.lat, s.lon)}</span></p>
             <div class="sitebar" role="img" aria-label="Share of this plan's risk removal: ${Math.round((s.gain_pct / p.ewu_reduction_pct) * 100)}%"><i style="width:${(s.gain_pct / Math.max(...p.sites.map((x) => x.gain_pct))) * 100}%"></i><span>${Math.round((s.gain_pct / p.ewu_reduction_pct) * 100)}% of this plan’s gain</span></div>
             <ul class="sitefacts">
@@ -1132,7 +1128,7 @@ function sitePopup(mk, s, title, line, rank) {
       ${landmarkText(w) ? `<span>${landmarkText(w)}</span>` : ""}
       <span class="mono">${coordText(s.lat, s.lon)}</span>
       <span class="sp__line">${line}</span>
-      <div class="sp__acts"><a class="ibtn" href="${gmaps(s.lat, s.lon)}" target="_blank" rel="noopener">${PIN_I}Google Maps</a>
+      <div class="sp__acts"><a class="ibtn" href="${gmaps(s.lat, s.lon)}" target="_blank" rel="noopener">${ICON.map}Google Maps</a>
         ${rank ? `<button class="ibtn" type="button" data-sitecard="${rank}">Details</button>` : ""}</div>`)
     .addTo(S.map);
   S.sitePop = { pop, mk };
@@ -1161,7 +1157,7 @@ function clearPlan() {
   $("planBtn").focus();
 }
 
-// the planner's controls: a stepper, four presets, and the fine weights behind them; a plan on the map follows every change
+// the planner's controls: a stepper, four presets, and the fine weights behind them
 (function planControls() {
   const k = $("kInput"), v = $("vInput"), pp = $("pInput");
   // nothing re-plans on its own: a change only marks the plan out of date until Update is pressed
@@ -1186,8 +1182,7 @@ function clearPlan() {
 
 /* ---------- Model card ---------- */
 function aqiBreakdown() {
-  const A = S.meta.aqi?.[S.meta.k0];
-  if (!A) return "";
+  const A = S.meta.aqi[S.meta.k0];
   const rows = Object.entries(A.sub).sort((a, b) => b[1] - a[1]), top = Math.max(100, ...rows.map((r) => r[1]));
   return `<section class="sec">
       <div class="sec__h"><h3>India’s AQI now, pollutant by pollutant</h3><span>sub-index</span></div>
@@ -1252,7 +1247,7 @@ async function loadModel() {
       <ul class="lim">
         <li>CAMS has about 45 km resolution; local detail comes from stations and road density. The 1 km grid is a display resolution, not a validated accuracy.</li>
         <li>Road density stands in for emissions; it is not measured traffic. Drivers are indicators for inspection.</li>
-        <li>The sub-index uses PM2.5 only; the official Indian AQI needs at least three pollutants and CPCB completeness rules.</li>
+        <li>The AQI resolves PM2.5 at 1 km; PM10, NO₂, ozone, CO and SO₂ are regional CAMS values (about 45 km), and CAMS ozone tends to run high over South Asia.</li>
         <li>${sim ? "Station data are simulated: set OPENAQ_API_KEY to run on real CPCB data." : "Validated over a few days only; a seasonal validation is still needed."}</li>
         <li>Sensor sites are candidates: each still needs a field check (power, security, siting rules).</li>
       </ul>
@@ -1352,9 +1347,10 @@ const GUIDE = [
   { id: "grade", scene: "stations", title: "Marking the model’s answers",
     html: () => {
       const e = S.sim.estimated, t = S.sim.truth, L = S.sim.loso, m = Object.values(L.models), st = S.sim.stations[S.guide.st];
+      const sign = (v) => (v >= 0 ? "+" : "−") + Math.abs(v) + "%", top = (a, b) => Math.max(1, Math.abs(a), Math.abs(b));
       const rule = (name, key, found, note) => `<div class="rule"><b>${name}</b>
-        <div class="rule__bars"><span>Answer key</span><div><i style="width:${Math.min(100, (key / Math.max(key, found)) * 100)}%"></i></div><b class="num">+${key}%</b>
-          <span>Model found</span><div><i class="f" style="width:${Math.min(100, (found / Math.max(key, found)) * 100)}%"></i></div><b class="num">+${found}%</b></div>
+        <div class="rule__bars"><span>Answer key</span><div><i style="width:${(Math.abs(key) / top(key, found)) * 100}%"></i></div><b class="num">${sign(key)}</b>
+          <span>Model found</span><div><i class="f" style="width:${(Math.abs(found) / top(key, found)) * 100}%"></i></div><b class="num">${sign(found)}</b></div>
         <p class="small muted">${note}</p></div>`;
       const close = (a, b) => Math.abs(a - b) <= Math.max(3, 0.15 * Math.abs(a));
       const cal = [pct(t?.calibration_b0 || 0), pct(e.calibration_b0)], road = [pct(t?.road_effect_b1 || 0), pct(e.road_effect_b1)];
@@ -1379,7 +1375,7 @@ const GUIDE = [
       const ep = S.alertsData?.episode, c = S.alertsData?.counts;
       return `<p class="lead">The model then runs <b>48 hours ahead</b> with the weather forecast. Press play to watch it.</p>
       ${ep ? `<p>When most of the city is forecast above ${S.meta.threshold} ${UNIT}, it issues <b>one city-wide alert</b>: this run expects one ${esc(dayOf(ep.start))} ${hm(ep.start)}–${hm(ep.end)}, ${ep.lead_h} hours ahead.</p>` : `<p>This run forecasts no city-wide episode.</p>`}
-      ${c ? `<p>Each school or hospital in a square above the standard gets its own warning, in English and Kannada. This run has <b>${plural(c.WARNING, "warning", "warnings")}</b>, and <b>${plural(c.VERIFY, "place", "places")}</b> marked “verify”, where the evidence is too weak to warn.</p>` : ""}
+      ${c ? `<p>Each school or hospital in a square above the standard gets its own warning, in English and Kannada. A warning goes out when it is more likely than not (50% chance or more); between 5% and 50% the place is marked “verify”, so someone checks with a monitor before anyone is alarmed. This run has <b>${plural(c.WARNING, "warning", "warnings")}</b> and <b>${plural(c.VERIFY, "place", "places")}</b> to verify.</p>` : ""}
       <div class="row" style="justify-content:flex-start;gap:8px"><button class="btn btn--sm" type="button" data-action="gplay">Play the next 48 hours</button>
         <button class="btn btn--ghost btn--sm" type="button" data-action="galerts">Open the warnings</button></div>`;
     } },
@@ -1433,19 +1429,18 @@ function guideGo(i) {
   document.body.dataset.scene = g.scene || "";
   markStations();
   render(true);
-  const title = typeof g.title === "function" ? g.title() : g.title, next = steps[i + 1];
-  const nextT = next ? (typeof next.title === "function" ? next.title() : next.title) : "";
+  const next = steps[i + 1];
   const box = $("tab-sim");
   if (S.gchart) { S.gchart.destroy(); S.gchart = null; }
   box.innerHTML = `
     <div class="guide__top"><p class="eyebrow" style="margin:0">How it works · step ${i + 1} of ${steps.length}</p>
       <button class="ibtn ibtn--sq" type="button" data-action="gclose" aria-label="Close the guide" title="Close (Esc)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
-    <div class="guide__dots">${steps.map((s, j) => `<button type="button" data-action="gstep" data-i="${j}" class="${j === i ? "on" : j < i ? "done" : ""}" aria-label="Step ${j + 1}: ${esc(typeof s.title === "function" ? s.title() : s.title)}"${j === i ? ' aria-current="step"' : ""}></button>`).join("")}</div>
-    <h2 id="guideTitle" tabindex="-1">${title}</h2>
+    <div class="guide__dots">${steps.map((s, j) => `<button type="button" data-action="gstep" data-i="${j}" class="${j === i ? "on" : j < i ? "done" : ""}" aria-label="Step ${j + 1}: ${esc(s.title)}"${j === i ? ' aria-current="step"' : ""}></button>`).join("")}</div>
+    <h2 id="guideTitle" tabindex="-1">${g.title}</h2>
     <div class="guide__body">${g.html()}</div>
     <div class="guide__nav">
       <button class="btn btn--ghost" type="button" data-action="gback"${i === 0 ? " disabled" : ""}>Back</button>
-      ${next ? `<button class="btn" type="button" data-action="gnext"><span class="guide__next"><b>Next:</b> ${esc(nextT)}</span></button>`
+      ${next ? `<button class="btn" type="button" data-action="gnext"><span class="guide__next"><b>Next:</b> ${esc(next.title)}</span></button>`
              : `<button class="btn" type="button" data-action="gclose">Explore the map</button>`}
     </div>`;
   box.scrollTop = 0;
@@ -1513,6 +1508,7 @@ function endGuide(quiet) {
   S.layer = p.layer || "pm";
   document.querySelectorAll("[data-layer]").forEach((b) => { const on = b.dataset.layer === S.layer; b.classList.toggle("is-on", on); b.setAttribute("aria-checked", on); });
   S.k = p.k ?? S.meta.k0; $("slider").value = S.k;
+  if (p.view && p.view !== S.view) setView(p.view);
   render(true);
   if (!quiet) { showTab("cell"); zoomBack(p.cam); $("modeBadge").focus({ preventScroll: true }); }
 }
@@ -1535,8 +1531,7 @@ function stationChart() {
       { data: st.obs, borderColor: INK, borderWidth: 1.6, pointRadius: 0, tension: 0.2, spanGaps: false, label: "Simulated reading" },
       { data: st.cams, borderColor: "#9aa09b", borderDash: [4, 3], borderWidth: 1.2, pointRadius: 0, label: "CAMS" }] },
     options: { animation: false, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
-      plugins: { legend: { display: false }, tooltip: { backgroundColor: "#fff", titleColor: INK, bodyColor: INK, borderColor: "#e6e6e1", borderWidth: 1, displayColors: false,
-        callbacks: { label: (it) => `${it.dataset.label}: ${fmt(it.raw, 1)} ${UNIT}` } } },
+      plugins: { legend: { display: false }, tooltip: { ...CHART_TIP, callbacks: { label: (it) => `${it.dataset.label}: ${fmt(it.raw, 1)} ${UNIT}` } } },
       scales: { x: { grid: { display: false }, ticks: { autoSkip: false, maxRotation: 0, callback: (v, i) => (T[i].includes(", 12:") ? T[i].split(" ")[0] : "") } },
                 y: { beginAtZero: true, grid: { color: "#efefeb" }, border: { display: false }, ticks: { maxTicksLimit: 4 } } } } });
 }
@@ -1554,8 +1549,7 @@ function looChart() {
       { data: col(1), borderColor: INK, backgroundColor: INK, borderWidth: 0, pointRadius: 2.5, showLine: false, label: "True reading" },
       { data: col(6), borderColor: "#9aa09b", borderDash: [4, 3], borderWidth: 1.2, pointRadius: 0, label: "CAMS alone" }] },
     options: { animation: false, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
-      plugins: { legend: { display: false }, tooltip: { filter: (it) => it.datasetIndex >= 2, backgroundColor: "#fff", titleColor: INK, bodyColor: INK, borderColor: "#e6e6e1", borderWidth: 1, displayColors: false,
-        callbacks: { label: (it) => `${it.dataset.label}: ${fmt(it.raw, 1)} ${UNIT}` } } },
+      plugins: { legend: { display: false }, tooltip: { ...CHART_TIP, filter: (it) => it.datasetIndex >= 2, callbacks: { label: (it) => `${it.dataset.label}: ${fmt(it.raw, 1)} ${UNIT}` } } },
       scales: { x: { grid: { display: false }, ticks: { autoSkip: false, maxRotation: 0, callback: (v, i) => (i % 6 === 0 ? tr.map((r) => hm(T[k0 + r[0]]?.ist || ""))[i] : "") } },
                 y: { beginAtZero: true, grid: { color: "#efefeb" }, border: { display: false }, ticks: { maxTicksLimit: 4 } } } } });
 }
@@ -1566,8 +1560,8 @@ function looChart() {
   let hits = [], cur = -1, timer = null, seq = 0;
   const close = () => { list.hidden = true; q.setAttribute("aria-expanded", "false"); q.removeAttribute("aria-activedescendant"); cur = -1; };
   const draw = () => {
-    if (!hits.length) { list.innerHTML = `<li class="none">${q.value.trim().length < 2 ? "Type two letters or more" : "No school, hospital or station by that name"}</li>`; }
-    else list.innerHTML = hits.map((h, j) => `<li id="qh${j}" role="option" aria-selected="${j === cur}" data-j="${j}"><span class="fi">${KIND[h.kind] ? `<svg viewBox="0 0 16 16" aria-hidden="true">${KIND[h.kind][1]}</svg>` : h.kind === "area" ? PIN_I : '<span class="stn-dot"></span>'}</span><b>${esc(h.name)}</b><small>${h.kind === "station" ? "station" : h.kind}</small></li>`).join("");
+    if (!hits.length) { list.innerHTML = `<li class="none">${q.value.trim().length < 2 ? "Type two letters or more" : "No area, school, hospital or station by that name"}</li>`; }
+    else list.innerHTML = hits.map((h, j) => `<li id="qh${j}" role="option" aria-selected="${j === cur}" data-j="${j}"><span class="fi">${KIND[h.kind] ? `<svg viewBox="0 0 16 16" aria-hidden="true">${KIND[h.kind][1]}</svg>` : h.kind === "area" ? ICON.map : '<span class="stn-dot"></span>'}</span><b>${esc(h.name)}</b><small>${h.kind === "station" ? "station" : h.kind}</small></li>`).join("");
     list.hidden = false; q.setAttribute("aria-expanded", "true");
     if (cur >= 0) q.setAttribute("aria-activedescendant", "qh" + cur);
   };

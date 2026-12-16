@@ -45,15 +45,14 @@ def build(raw, grid, cams_at, times, ref_iso=None):
         have = (~np.isnan(obs)).sum(0)
         good = np.flatnonzero(have >= max(3, len(real) // 2))
         i0 = int(good[-1]) if len(good) else i0
-        mode, providers = "measured", sorted({s["provider"] for s in real})
+        obs[:, i0 + 1:] = np.nan  # readings after the issue hour would let the model see the future
+        sim, mode, providers = None, "measured", sorted({s["provider"] for s in real})
     else:
         names = [s[0] for s in C.CPCB_STATIONS]
         lat = np.array([s[1] for s in C.CPCB_STATIONS])
         lon = np.array([s[2] for s in C.CPCB_STATIONS])
         obs, sim = _simulate(grid, lat, lon, cams_at, times, i0)
         mode, providers = "simulated", ["Simulation on real CAMS + OSM inputs (approx. CPCB station locations)"]
-    if mode == "measured":
-        sim = None
     x, y = C.to_km(lat, lon)
     cells = [grid.cell_of(a, b) for a, b in zip(lat, lon)]
     return {"sim": sim, "names": names, "lat": lat, "lon": lon, "xy": np.column_stack([x, y]),

@@ -59,10 +59,11 @@ Our answer has five parts. Each runs on open data and in seconds on a laptop.
    the city is blind.
 3. **Forecast 48 hours ahead.** The local correction fades over a fitted 15 hours, and the range
    widens with lead time by the amount a backtest measured.
-4. **Warn with two tiers, not one.** **WARNING** means likely above the 60 µg/m³ national 24-hour
-   standard, with evidence. **VERIFY** means possible, but the evidence is weak, so send a portable
-   monitor first. Every alert names the schools and health sites in its square and comes with
-   advisory text in English and Kannada.
+4. **Warn with two tiers, not one.** Each alert carries the chance, from the forecast and its range,
+   that PM2.5 goes above the 60 µg/m³ national 24-hour standard. **WARNING** means likely (50% or
+   more); **VERIFY** means possible (5–50%), so send a portable monitor first. The city-wide episode
+   uses the same rule, so a city bulletin and its local warnings always agree. Every alert names the
+   schools and health sites in its square and comes with advisory text in English and Kannada.
 5. **Tell the city where to put its next sensors.** A greedy planner picks the sites that remove
    the most *exposure-weighted* uncertainty. It removes about 5× more than the naive choice of
    "put sensors where pollution is highest".
@@ -124,7 +125,7 @@ flowchart LR
     ST["stations.py<br/>station histories"]
     ENG["engine.py<br/>trend fit, residual decay tau,<br/>72 frames, backtest"]
     GP["spatial.py<br/>wind-anisotropic<br/>Matern-3/2 kriging"]
-    AL["alerts.py<br/>AQI sub-index, WARNING / VERIFY,<br/>episodes, hotspots"]
+    AL["alerts.py<br/>India's AQI, WARNING / VERIFY,<br/>episodes, hotspots"]
     OPT["optimizer.py<br/>greedy variance-reduction<br/>sensor siting"]
     VAL["validation.py<br/>leave-one-station-out,<br/>baselines"]
     API["api.py<br/>REST endpoints +<br/>static front end"]
@@ -218,8 +219,8 @@ log PM2.5(x, t) = log CAMS(x, t) + b0 + b1 · road(x) + δ(hour) + r(x, t)
   **τ ≈ 15 h** fitted from the data. The forecast spread at each lead time is taken from a rolling
   backtest, not assumed.
 - **Evidence.** Each square's evidence score is how much the stations reduce its variance. Squares
-  with little evidence fade on the map, and their alerts become **VERIFY** rather than
-  **WARNING**.
+  with little evidence fade on the map and get a wider range, so a forecast there has to be further
+  above the standard before its chance passes 50% and it becomes a **WARNING**.
 - **Sensor siting.** Each candidate site is scored by how much it would reduce the
   exposure-weighted posterior variance across the city. Each square's weight grows with its
   schools, hospitals and clinics (hospitals count double) and with its forecast PM2.5, and two
@@ -241,7 +242,7 @@ log PM2.5(x, t) = log CAMS(x, t) + b0 + b1 · road(x) + δ(hour) + r(x, t)
 | Scrolling | **Lenis**, a sticky-pinned sideways reel and a pinned scroll film | Smooth scrolling and anchor glides on the overview page; vertical scroll slides the five method steps sideways, then scrubs 19 pre-rendered forecast hours of the live map |
 | Charts | **Chart.js 4** | The 72-hour timeline with its 90% band |
 | Line figure | **Hairline** (MIT) kernel, with a custom figure | An isometric line drawing of the city's squares on the map's loading screen and empty panel, which answers the pointer |
-| Tests | Python **unittest** (22 tests) | Kriging, fitting, alerts, the planner, the API |
+| Tests | Python **unittest** (28 tests) | AQI breakpoints, kriging, alerts and their tiers, the planner, the simulation, the API |
 | Checks | Headless Chrome via **Playwright** | Screenshot checkpoints of the scroll, layout and visual checks |
 
 Data comes from **Open-Meteo** (Copernicus CAMS air quality and the weather forecast),
@@ -338,7 +339,7 @@ density, and the app shows a banner saying so.
 | `backend/stations.py` | OpenAQ station histories, or a labelled simulation |
 | `backend/spatial.py` | Matérn-3/2 GP kriging with wind anisotropy, marginal-likelihood fitting |
 | `backend/engine.py` | Trend fit, residual decay τ, backtest, 72 nowcast and forecast frames |
-| `backend/alerts.py` | CPCB PM2.5 sub-index, WARNING/VERIFY alerts, episode detection, hotspots |
+| `backend/alerts.py` | India's AQI (CPCB), WARNING/VERIFY alerts by chance of exceeding, episode detection, hotspots |
 | `backend/optimizer.py` | Greedy exposure-weighted variance-reduction sensor siting |
 | `backend/validation.py` | Leave-one-station-out validation against distance weighting and raw CAMS |
 | `backend/api.py` | FastAPI endpoints (including `/api/simulation` for the guide and `/api/search`) and the static front end |

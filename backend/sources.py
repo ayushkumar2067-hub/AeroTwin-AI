@@ -60,7 +60,7 @@ def fetch_cams():
 def fetch_weather():
     res = _get(OPEN_METEO_WX, {
         "latitude": f"{C.LAT0:.4f}", "longitude": f"{C.LON0:.4f}",
-        "hourly": "wind_speed_10m,wind_direction_10m,temperature_2m,relative_humidity_2m,precipitation",
+        "hourly": "wind_speed_10m,wind_direction_10m",  # wind steers the kriging; the rest went unused
         "wind_speed_unit": "ms", "past_days": C.PAST_DAYS, "forecast_days": 3, "timezone": "GMT",
     })
     return res["hourly"]

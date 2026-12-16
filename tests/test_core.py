@@ -134,6 +134,37 @@ class TestPipeline(unittest.TestCase):
             self.assertGreater(x["lead_h"], 0)
             self.assertTrue(x["advisory"]["en"] and x["advisory"]["kn"])
 
+    def test_warning_tiers_follow_the_chance_and_agree_with_the_episode(self):
+        a = alerts.build_alerts(self.E)
+        for x in a["alerts"]:
+            if x["tier"] == "WARNING":
+                self.assertGreaterEqual(x["chance"], 0.5)
+                self.assertGreater(x["peak"], 60)
+            else:
+                self.assertTrue(0.05 <= x["chance"] < 0.5)
+        if a["episode"]:  # most of the city likely above 60 -> the schools there must be warned too
+            self.assertGreater(a["counts"]["WARNING"], 0)
+
+    def test_measured_mode_keeps_no_readings_after_the_issue_hour(self):
+        from backend import stations as ST
+        E = self.E
+        times = E.times
+        i0 = ST.now_index(times, (E.prov.get("cams") or {}).get("retrieved_at"))
+        lats = [12.91, 12.95, 12.98, 13.03, 12.94, 13.00]
+        lons = [77.60, 77.54, 77.57, 77.59, 77.68, 77.66]
+        real = []
+        for j, (la, lo) in enumerate(zip(lats, lons)):
+            # only the first station reports in the last three hours, so the issue hour moves back
+            last = i0 if j == 0 else i0 - 3
+            real.append({"name": f"S{j}", "lat": la, "lon": lo, "provider": "test",
+                         "series": {times[t]: 30.0 + j for t in range(i0 - 72, last + 1)}})
+        cams_at = lambda la, lo: np.full((len(np.atleast_1d(la)), len(times)), 20.0)
+        st = ST.build({"openaq": {"stations": real}}, E.grid, cams_at, times,
+                      (E.prov.get("cams") or {}).get("retrieved_at"))
+        self.assertEqual(st["mode"], "measured")
+        self.assertEqual(st["i0"], i0 - 3)
+        self.assertTrue(np.isnan(st["obs"][:, st["i0"] + 1:]).all())
+
     def test_simulation_recipe_adds_up(self):
         from backend.stations import recipe
         E = self.E
