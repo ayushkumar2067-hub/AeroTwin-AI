@@ -70,7 +70,8 @@ def meta():
 def grid():
     g = E().grid
     return {"lat": _r(g.lat, 5), "lon": _r(g.lon, 5), "road": _r(g.road, 2),
-            "facilities": g.fac_count.astype(int).tolist(), "nearest_station_km": _r(E().nearest_station_km)}
+            "facilities": g.fac_count.astype(int).tolist(), "nearest_station_km": _r(E().nearest_station_km),
+            "names": [w["label"] for w in E().cell_where]}
 
 
 @app.get("/api/frames")
@@ -105,7 +106,7 @@ def cell(cell: int, k: int | None = None):
     roll24 = float(e.f_med[max(0, k - 23):k + 1, cell].mean())  # the 24 hours up to and including this hour
     facs = [g.fac_list[i] for i in g.facilities[cell]]
     return {
-        "cell": cell, "lat": float(g.lat[cell]), "lon": float(g.lon[cell]), "k": k,
+        "cell": cell, "lat": float(g.lat[cell]), "lon": float(g.lon[cell]), "k": k, "where": e.cell_where[cell],
         "kind": e.frame_kind[k], "pm25": round(med, 1), "lo": round(float(e.f_lo[k, cell]), 1),
         "hi": round(float(e.f_hi[k, cell]), 1), "sd_log": round(float(e.f_sd[k, cell]), 3),
         "confidence": str(e.confidence(np.array([e.f_evid[k, cell]]))[0]),
@@ -131,6 +132,12 @@ def search(q: str = "", limit: int = 8):
         if q in name.lower():
             hits.append((0 if name.lower().startswith(q) else 1, name, "station", int(e.st["cell"][s]),
                          float(e.st["lat"][s]), float(e.st["lon"][s])))
+    for p in e.places:
+        n = p["name"]
+        if q in n.lower():
+            c = e.grid.cell_of(p["lat"], p["lon"])
+            if c is not None:
+                hits.append((0 if n.lower().startswith(q) else 1, n, "area", int(c), float(p["lat"]), float(p["lon"])))
     for f in e.grid.fac_list:
         n = f.get("name") or ""
         if n and not n.startswith("Unnamed") and q in n.lower():

@@ -87,7 +87,7 @@ def plan(E, K=3, vuln_emphasis=1.0, pollution_emphasis=1.0, min_sep_km=2.0):
                       "gain_pct": round(gn * 100, 1), "schools_1_5km": n_sch, "health_1_5km": n_hos,
                       "nearest_station_km": round(float(E.nearest_station_km[c]), 1),
                       "current_sd_log": round(sd_now, 3), "pm25_24h": round(float(c24[c]), 1),
-                      "facilities_in_square": int(g.fac_count[c]), "place": place(c),
+                      "facilities_in_square": int(g.fac_count[c]), "place": place(c), "where": E.cell_where[c],
                       "reason": reason, "status": "Candidate; field siting check required"})
     sd_before = np.sqrt(np.maximum(var, 1e-9))
     sd_after = np.sqrt(np.maximum(np.diag(cov_after), 1e-9))
@@ -101,7 +101,8 @@ def plan(E, K=3, vuln_emphasis=1.0, pollution_emphasis=1.0, min_sep_km=2.0):
         "ewu_reduction_pct": round(sum(gains) * 100, 1),
         "naive_reduction_pct": round(sum(naive_gains) * 100, 1),
         "naive_sites": [{"lat": float(g.lat[c]), "lon": float(g.lon[c]), "pm25_24h": round(float(c24[c]), 1),
-                         "nearest_station_km": round(float(E.nearest_station_km[c]), 1), "place": place(c)} for c in naive],
+                         "nearest_station_km": round(float(E.nearest_station_km[c]), 1), "place": place(c),
+                         "where": E.cell_where[c], "cell": int(c)} for c in naive],
         # risk removed (%) with 1, 2, ... sensors, for this plan and for the most-polluted rule
         "curve": {"plan": np.round(np.cumsum(gains_all) * 100, 1).tolist(),
                   "naive": np.round(np.cumsum(naive_all) * 100, 1).tolist()},

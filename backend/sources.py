@@ -112,6 +112,23 @@ out center tags;"""
     return {"roads": road_list, "facilities": fac_list}
 
 
+def fetch_places():
+    """Named places (suburbs, neighbourhoods, localities, villages) from OpenStreetMap, so every square can
+    be called by the area people know. A little wider than the grid, so edge squares get a name too."""
+    s, w, n, e = C.BBOX
+    bb = f"({s - 0.03},{w - 0.03},{n + 0.03},{e + 0.03})"
+    q = f"""[out:json][timeout:120];
+node["place"~"^(suburb|quarter|neighbourhood|locality|village|town|hamlet)$"]["name"]{bb};
+out body;"""  # body, not tags: tags alone drops the coordinates
+    out = []
+    for el in _overpass(q).get("elements", []):
+        t = el.get("tags", {})
+        name = t.get("name:en") or t.get("name")
+        if name and el.get("lat") is not None:
+            out.append({"name": name, "kind": t.get("place"), "lat": round(el["lat"], 5), "lon": round(el["lon"], 5)})
+    return {"places": out}
+
+
 def fetch_openaq(key):
     """Real PM2.5 station histories from OpenAQ v3 (needs a free API key)."""
     s, w, n, e = C.BBOX
@@ -148,6 +165,7 @@ SOURCES = {
     "cams": (fetch_cams, "Open-Meteo Air Quality API (CAMS global, ~45 km)"),
     "weather": (fetch_weather, "Open-Meteo Forecast API"),
     "osm": (fetch_osm, "OpenStreetMap via Overpass API (ODbL)"),
+    "places": (fetch_places, "OpenStreetMap place names via Overpass API (ODbL)"),
 }
 
 

@@ -50,6 +50,7 @@ class Engine:
         self.sd_h = self._sd_by_horizon()
         self.build_frames()
         self.nearest_station_km = g.nearest_km(st["xy"])
+        self._places((raw.get("places") or {}).get("places") or [])
 
     # ------------------------------------------------------------ inputs
     def _align_weather(self, wx):
@@ -94,6 +95,52 @@ class Engine:
             subs[pol], conc[pol] = AL.subindex(pol, v), round(v, 2 if pol == "co" else 1)
         out = AL.aqi(subs)
         out["conc"] = conc
+        return out
+
+    # ------------------------------------------------------------ place names
+    BIG = {"suburb", "quarter", "town", "village"}
+
+    def _places(self, places):
+        """Name every square after the OpenStreetMap places around it."""
+        self.places = places
+        if places:
+            px, py = C.to_km(np.array([p["lat"] for p in places]), np.array([p["lon"] for p in places]))
+            self._pxy = np.column_stack([px, py])
+            self._pbig = np.array([p["kind"] in self.BIG for p in places])
+        named = [f for f in self.grid.fac_list if f.get("name") and not f["name"].startswith("Unnamed")]
+        self._named = named
+        if named:
+            fx, fy = C.to_km(np.array([f["lat"] for f in named]), np.array([f["lon"] for f in named]))
+            self._fxy = np.column_stack([fx, fy])
+        self.cell_where = [self.where(float(la), float(lo)) for la, lo in zip(self.grid.lat, self.grid.lon)]
+
+    def where(self, lat, lon):
+        """A place people know for a point: its neighbourhood and wider area, and the nearest named
+        school, hospital or clinic as a landmark."""
+        x, y = C.to_km(lat, lon)
+        out = {"label": "Bengaluru", "neighbourhood": None, "area": None, "area_km": None, "landmark": None,
+               "lat": round(lat, 5), "lon": round(lon, 5)}
+        if self.places:
+            d = np.hypot(self._pxy[:, 0] - x, self._pxy[:, 1] - y)
+            small = np.where(~self._pbig, d, np.inf)
+            big = np.where(self._pbig, d, np.inf)
+            nb = int(np.argmin(small)) if np.isfinite(small).any() else None
+            ar = int(np.argmin(big)) if np.isfinite(big).any() else None
+            nbn = self.places[nb]["name"] if nb is not None and small[nb] <= 1.0 else None
+            arn = self.places[ar]["name"] if ar is not None and big[ar] <= 3.5 else None
+            if nbn and arn and nbn != arn:
+                out["label"] = f"{nbn}, {arn}"
+            elif nbn or arn:
+                out["label"] = nbn or arn
+            else:
+                j = int(np.argmin(d))
+                out["label"] = f"near {self.places[j]['name']}"
+            out.update(neighbourhood=nbn, area=arn, area_km=round(float(big[ar]), 1) if ar is not None else None)
+        if self._named:
+            d = np.hypot(self._fxy[:, 0] - x, self._fxy[:, 1] - y)
+            j = int(np.argmin(d))
+            if d[j] <= 1.5:
+                out["landmark"] = {"name": self._named[j]["name"], "kind": self._named[j]["kind"], "km": round(float(d[j]), 1)}
         return out
 
     def wind(self, t):

@@ -173,7 +173,7 @@ def hotspots(E, top=12):
             continue  # spatial de-duplication (~1.3 km)
         sd = float(E.f_sd[k, c])
         evid = float(E.f_evid[k, c])
-        out.append({"cell": int(c), "lat": float(g.lat[c]), "lon": float(g.lon[c]),
+        out.append({"cell": int(c), "lat": float(g.lat[c]), "lon": float(g.lon[c]), "where": E.cell_where[int(c)]["label"],
                     "pm25": round(float(E.f_med[k, c]), 1), "lo": round(float(E.f_lo[k, c]), 1),
                     "hi": round(float(E.f_hi[k, c]), 1), "confidence": str(E.confidence(np.array([evid]))[0]),
                     "road_index": round(float(g.road[c]), 2), "facilities": int(g.fac_count[c]),

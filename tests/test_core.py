@@ -166,6 +166,21 @@ class TestApi(unittest.TestCase):
         self.assertTrue(hits and hits[0]["kind"] == "station" and hits[0]["name"] == "Silk Board")
         self.assertEqual(self.api.search("a"), [])
 
+    def test_every_square_has_a_place_name(self):
+        e = self.api.E()
+        self.assertEqual(len(e.cell_where), e.grid.n)
+        self.assertTrue(all(w["label"] for w in e.cell_where))
+        if e.places:
+            self.assertGreater(len({w["label"] for w in e.cell_where}), e.grid.n // 3)  # names differ across the city
+        g = self.api.grid()
+        self.assertEqual(len(g["names"]), e.grid.n)
+
+    def test_search_finds_an_area(self):
+        if not self.api.E().places:
+            self.skipTest("no place names")
+        hits = self.api.search("indiranagar")
+        self.assertTrue(any(h["kind"] == "area" for h in hits))
+
     def test_simulation_payload(self):
         s = self.api.simulation()
         self.assertEqual(len(s["stations"]), 13)

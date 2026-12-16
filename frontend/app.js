@@ -44,6 +44,12 @@ const AQI_IDX = [50, 100, 200, 300, 400, Infinity];
 const aqiColour = (a) => AQI_BANDS[AQI_IDX.findIndex((x) => a <= x)][2];
 const POL = { pm25: "PM2.5", pm10: "PM10", no2: "NO₂", o3: "Ozone (O₃)", co: "CO", so2: "SO₂" };
 const POL_AVG = { pm25: "24 h", pm10: "24 h", no2: "24 h", so2: "24 h", o3: "8 h", co: "8 h" };
+// where a point is, in words and numbers
+const coordText = (la, lo) => `${Math.abs(la).toFixed(4)}° ${la >= 0 ? "N" : "S"}, ${Math.abs(lo).toFixed(4)}° ${lo >= 0 ? "E" : "W"}`;
+const gmaps = (la, lo) => `https://www.google.com/maps/search/?api=1&query=${la.toFixed(5)},${lo.toFixed(5)}`;
+const KIND_WORD = { school: "school", kindergarten: "kindergarten", hospital: "hospital", clinic: "clinic" };
+const landmarkText = (w) => (w?.landmark ? `${w.landmark.km < 0.15 ? "Next to" : "Near"} ${esc(w.landmark.name)} (${KIND_WORD[w.landmark.kind] || w.landmark.kind}, ${w.landmark.km < 0.1 ? "under 0.1" : w.landmark.km} km)` : "");
+const PIN_I = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5s4.8-4.4 4.8-8.1a4.8 4.8 0 0 0-9.6 0c0 3.7 4.8 8.1 4.8 8.1z" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="6.4" r="1.6" fill="currentColor"/></svg>';
 const COMPASS_S = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const compass = (deg) => COMPASS[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -356,10 +362,10 @@ function hoverHtml(i) {
   if (S.scene === "stations") return S.stationCells.has(i) ? `<b>Station square</b><span>Has a reading</span>` : `<b>No reading here</b><span>The model must estimate it</span>`;
   if (S.layer === "unc") {
     const sd = uncSd(i, k);
-    return `<b>±${fmt((Math.exp(1.645 * sd) - 1) * 100)}% <small>90% range</small></b><span>${S.planRatio ? (S.planAfter ? "After the new sensors" : "Before the new sensors") : timeText(t)}</span>`;
+    return `<em class="where">${esc(S.grid.names?.[i] || "")}</em><b>±${fmt((Math.exp(1.645 * sd) - 1) * 100)}% <small>90% range</small></b><span>${S.planRatio ? (S.planAfter ? "After the new sensors" : "Before the new sensors") : timeText(t)}</span>`;
   }
   const v = S.frames.med[k][i], b = aqiBand(v);
-  return `<b>${fmt(v)} <small>${UNIT}</small></b><span><i style="background:${b[2]}"></i>${b[1]} · ${timeText(t)}</span>`;
+  return `<em class="where">${esc(S.grid.names?.[i] || "")}</em><b>${fmt(v)} <small>${UNIT}</small></b><span><i style="background:${b[2]}"></i>${b[1]} · ${timeText(t)}</span>`;
 }
 
 // the city rises out of the map in a wave from the centre, while the camera tilts
@@ -451,6 +457,8 @@ function liftMarkers() {
     const a = pr(maplibregl.MercatorCoordinate.fromLngLat(ll, 0)), b = pr(maplibregl.MercatorCoordinate.fromLngLat(ll, h));
     m.setOffset([b[0] - a[0], b[1] - a[1]]);
   }
+  const sp = S.sitePop;
+  if (sp?.pop.isOpen()) { const o = sp.mk.getOffset(); sp.pop.setOffset([o.x, o.y - 38]); }
 }
 
 // heights glide from the last hour to the next; colours switch at once
@@ -665,7 +673,14 @@ async function selectCell(i, keepTab, opts = {}) {
   const drow = (col, name, v) => `<li><i style="background:${col}"></i>${name}<b>${v >= 0 ? "" : "−"}${fmt(Math.abs(v), 1)}</b></li>`;
   $("cellEmpty").hidden = true;
   $("cellBody").hidden = false;
+  const w = c.where;
   $("cellBody").innerHTML = `
+    <header class="place">
+      <span class="place__i">${PIN_I}</span>
+      <div><h2 class="place__name">${esc(w.label)}</h2>
+        <p>${landmarkText(w) ? landmarkText(w) + " · " : ""}<span class="mono">${coordText(w.lat, w.lon)}</span></p></div>
+      <a class="ibtn" href="${gmaps(w.lat, w.lon)}" target="_blank" rel="noopener" aria-label="Open this square in Google Maps (new tab)">Google Maps</a>
+    </header>
     <section class="readout" style="--b:${band[2]}">
       <div class="readout__top"><p class="eyebrow" style="margin:0">${kindLabel}</p><span class="band" style="--b:${band[2]}">${band[1]}</span></div>
       <h2 class="big"><b id="bigNum">${fmt(c.pm25)}</b><span>${UNIT}<br>PM2.5</span></h2>
@@ -855,6 +870,7 @@ async function loadAlerts(filter = "ALL") {
           <div class="row" style="justify-content:flex-start"><span class="pill ${x.tier}">${x.tier === "WARNING" ? "Warning" : "Verify"}</span>
             <span class="muted small num">in ${x.lead_h} h · ${esc(dayOf(x.start))} ${hm(x.start)}–${hm(x.end)}</span></div>
           <div class="alert__peak"><b>${fmt(x.peak)}</b><small>peak · ${fmt(x.peak_lo)}–${fmt(x.peak_hi)}</small></div>
+          <p class="hot__where">${PIN_I}${esc(S.grid.names?.[x.cell] || "")}</p>
           <p class="names">${names(x)}</p>
         </div>
         <div class="actions">
@@ -903,6 +919,7 @@ async function loadHotspots() {
       <div class="hot__v"><b>${fmt(x.pm25)}</b><small>${UNIT}</small> <span class="band" style="--b:${b[2]}">${b[1]}</span></div>
       ${spark(x.cell, b[2])}
       <div class="hot__bar"><i style="width:${(x.pm25 / max) * 100}%;background:${b[2]}"></i></div>
+      <p class="hot__where">${PIN_I}${esc(x.where || S.grid.names?.[x.cell] || "")}</p>
       <p class="hot__more">90% ${fmt(x.lo)}–${fmt(x.hi)} · road share ${fmt(x.drivers.road_proximity, 1)} · ${plural(x.facilities, "sensitive site", "sensitive sites")} · station ${x.nearest_station_km} km</p>
       <div class="hot__act"><span>${esc(x.suggested_action)}</span>
         <button class="ibtn" type="button" data-action="zoom" data-cell="${x.cell}" aria-label="Show hotspot ${i + 1} on the map">${ICON.map}Map</button></div></article>`; }).join("")
@@ -966,18 +983,20 @@ async function runPlan(ev) {
       const add = (s, cls, html, title, d, onClick) => {
         const el = document.createElement("div");
         el.className = cls; el.innerHTML = html; el.title = title; el.style.animationDelay = d + "ms";
-        if (onClick) { el.style.cursor = "pointer"; el.addEventListener("click", onClick); }
         const mk = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([s.lon, s.lat]).addTo(S.map);
+        if (onClick) {
+          el.style.cursor = "pointer"; el.tabIndex = 0; el.setAttribute("role", "button"); el.setAttribute("aria-label", title);
+          el.addEventListener("click", (e) => { e.stopPropagation(); onClick(mk); });
+          el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(mk); } });
+        }
         mk._at = { ll: [s.lon, s.lat], cell: s.cell != null ? s.cell : cellAt(s.lat, s.lon), mast: true };
         S.planMarkers.push(mk);
       };
-      p.sites.forEach((s, j) => add(s, "site-icon", `<span><b>${s.rank}</b></span>`, `Site ${s.rank}${s.place ? ", near " + s.place.name : ""}`, 120 * j, () => {
-        const card = $("site-" + s.rank); if (!card) return;
-        showTab("plan"); card.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "center" });
-        card.classList.remove("is-flash"); void card.offsetWidth; card.classList.add("is-flash");
-      }));
+      p.sites.forEach((s, j) => add(s, "site-icon", `<span><b>${s.rank}</b></span>`, `Sensor site ${s.rank}: ${s.where?.label || ""}`, 120 * j,
+        (mk) => sitePopup(mk, s, `Sensor site ${s.rank}`, `Removes <b>${s.gain_pct}%</b> of the city’s blind-spot risk · nearest station ${s.nearest_station_km} km`, s.rank)));
       setMasts(p.sites.map((x) => ({ ...x, kind: "site" })).concat(p.naive_sites.map((x) => ({ ...x, kind: "naive" }))));
-      p.naive_sites.forEach((s, j) => add(s, "naive-icon", "<span>×</span>", "The simple choice: one of the most polluted squares", 120 * (p.sites.length + j)));
+      p.naive_sites.forEach((s, j) => add(s, "naive-icon", "<span>×</span>", `The simple choice: ${s.where?.label || "a most polluted square"}`, 120 * (p.sites.length + j),
+        (mk) => sitePopup(mk, s, "The simple choice", `One of the most polluted squares: ${fmt(s.pm25_24h)} ${UNIT} over 24 h, but only ${s.nearest_station_km} km from a station`)));
       if (!S.planFramed) {
         const b = new maplibregl.LngLatBounds();
         p.sites.concat(p.naive_sites).forEach((s) => b.extend([s.lon, s.lat]));
@@ -1035,7 +1054,8 @@ async function runPlan(ev) {
         ${p.sites.map((s) => `<article class="card site" id="site-${s.rank}">
           <span class="site__n"><b>${s.rank}</b></span>
           <div>
-            <div class="row"><b>${s.place ? "Near " + esc(s.place.name) : "Site " + s.rank}</b><span class="pill high">−${s.gain_pct}% risk</span></div>
+            <div class="row"><b>${esc(s.where?.label || (s.place ? "Near " + s.place.name : "Site " + s.rank))}</b><span class="pill high">−${s.gain_pct}% risk</span></div>
+            <p class="sitewhere">${landmarkText(s.where)}${s.where?.landmark ? " · " : ""}<span class="mono">${coordText(s.lat, s.lon)}</span></p>
             <div class="sitebar" role="img" aria-label="Share of this plan's risk removal: ${Math.round((s.gain_pct / p.ewu_reduction_pct) * 100)}%"><i style="width:${(s.gain_pct / Math.max(...p.sites.map((x) => x.gain_pct))) * 100}%"></i><span>${Math.round((s.gain_pct / p.ewu_reduction_pct) * 100)}% of this plan’s gain</span></div>
             <ul class="sitefacts">
               ${fact("school", `<b>${s.schools_1_5km}</b> schools within 1.5 km`)}
@@ -1102,7 +1122,34 @@ function setMasts(sites) {
   applyHeights();
 }
 
-function clearMarkers() { S.planMarkers.forEach((m) => m.remove()); S.planMarkers = []; }
+// a planned site's location: its area, a landmark, the coordinates and a Google Maps link
+function sitePopup(mk, s, title, line, rank) {
+  S.sitePop?.pop.remove();
+  const w = s.where || { label: "Bengaluru", lat: s.lat, lon: s.lon };
+  const pop = new maplibregl.Popup({ closeButton: true, closeOnClick: true, className: "mpop sitepop", maxWidth: "290px", anchor: "bottom" })
+    .setLngLat([s.lon, s.lat])
+    .setHTML(`<p class="eyebrow">${esc(title)}</p><b class="sp__name">${esc(w.label)}</b>
+      ${landmarkText(w) ? `<span>${landmarkText(w)}</span>` : ""}
+      <span class="mono">${coordText(s.lat, s.lon)}</span>
+      <span class="sp__line">${line}</span>
+      <div class="sp__acts"><a class="ibtn" href="${gmaps(s.lat, s.lon)}" target="_blank" rel="noopener">${PIN_I}Google Maps</a>
+        ${rank ? `<button class="ibtn" type="button" data-sitecard="${rank}">Details</button>` : ""}</div>`)
+    .addTo(S.map);
+  S.sitePop = { pop, mk };
+  liftMarkers();
+  // keep the card clear of the side panel and the floating cards: move the map if the pin is near an edge
+  const o = mk.getOffset(), pt = S.map.project([s.lon, s.lat]), x = pt.x + o.x, y = pt.y + o.y, pad = camPad(), cv = S.map.getCanvas();
+  if (x < pad.left + 150 || x > cv.clientWidth - pad.right - 150 || y < pad.top + 230 || y > cv.clientHeight - pad.bottom - 10)
+    S.map.easeTo({ center: [s.lon, s.lat], offset: [camOffset()[0], camOffset()[1] + 110], duration: REDUCED ? 0 : 600 });
+  pop.getElement().querySelector("[data-sitecard]")?.addEventListener("click", () => {
+    const card = $("site-" + rank); if (!card) return;
+    showTab("plan"); if (PHONE()) setSheet("half");
+    card.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "center" });
+    card.classList.remove("is-flash"); void card.offsetWidth; card.classList.add("is-flash");
+  });
+}
+
+function clearMarkers() { S.sitePop?.pop.remove(); S.sitePop = null; S.planMarkers.forEach((m) => m.remove()); S.planMarkers = []; }
 function clearPlan() {
   S.planRatio = null; S.planFramed = false;
   $("planStale").hidden = true; $("planBtn").classList.remove("is-stale");
@@ -1520,7 +1567,7 @@ function looChart() {
   const close = () => { list.hidden = true; q.setAttribute("aria-expanded", "false"); q.removeAttribute("aria-activedescendant"); cur = -1; };
   const draw = () => {
     if (!hits.length) { list.innerHTML = `<li class="none">${q.value.trim().length < 2 ? "Type two letters or more" : "No school, hospital or station by that name"}</li>`; }
-    else list.innerHTML = hits.map((h, j) => `<li id="qh${j}" role="option" aria-selected="${j === cur}" data-j="${j}"><span class="fi">${KIND[h.kind] ? `<svg viewBox="0 0 16 16" aria-hidden="true">${KIND[h.kind][1]}</svg>` : '<span class="stn-dot"></span>'}</span><b>${esc(h.name)}</b><small>${h.kind === "station" ? "station" : h.kind}</small></li>`).join("");
+    else list.innerHTML = hits.map((h, j) => `<li id="qh${j}" role="option" aria-selected="${j === cur}" data-j="${j}"><span class="fi">${KIND[h.kind] ? `<svg viewBox="0 0 16 16" aria-hidden="true">${KIND[h.kind][1]}</svg>` : h.kind === "area" ? PIN_I : '<span class="stn-dot"></span>'}</span><b>${esc(h.name)}</b><small>${h.kind === "station" ? "station" : h.kind}</small></li>`).join("");
     list.hidden = false; q.setAttribute("aria-expanded", "true");
     if (cur >= 0) q.setAttribute("aria-activedescendant", "qh" + cur);
   };

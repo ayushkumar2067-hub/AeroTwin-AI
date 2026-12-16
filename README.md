@@ -403,7 +403,7 @@ responsible for the problem, the choices, and checking that it is right.
 ## Data and attribution
 
 - Open-Meteo Air Quality API (Copernicus CAMS) and Forecast API: CC BY 4.0
-- OpenStreetMap contributors, via the Overpass API: ODbL
+- OpenStreetMap contributors, via the Overpass API: ODbL (roads, schools and hospitals, and the place names each square is called by)
 - OpenFreeMap basemap tiles (OpenMapTiles schema), © OpenStreetMap contributors
 - Satellite view: Esri World Imagery (© Esri, Maxar, Earthstar Geographics), credited on the map
 - OpenAQ v3 (optional)
