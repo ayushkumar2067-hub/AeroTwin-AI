@@ -393,8 +393,8 @@ responsible for the problem, the choices, and checking that it is right.
 
 - **Station data is simulated by default.** Real OpenAQ data is one environment variable away, but
   the accuracy figures above are from simulation.
-- **PM2.5 only.** The official AQI combines several pollutants over 24 hours; the app shows a PM2.5
-  band and says so.
+- **Regional gases.** The AQI uses PM2.5 from the model but PM10, NO2, O3, CO and SO2 from CAMS at
+  about 45 km, so the gases show the city, not one street; CAMS ozone tends to run high over South Asia.
 - **Station coordinates are approximate** public locations of the CPCB CAAQMS stations.
 - **The road proxy is static.** Live traffic, construction and burning events are not modelled.
 - **Next:** real OpenAQ histories, low-cost sensor feeds with calibration, SMS/WhatsApp delivery of
