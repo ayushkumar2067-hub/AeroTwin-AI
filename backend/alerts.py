@@ -17,6 +17,39 @@ CATEGORIES = [(50, "Good"), (100, "Satisfactory"), (200, "Moderately polluted"),
               (400, "Very poor"), (500, "Severe")]
 
 
+# CPCB National AQI breakpoints for the other pollutants it uses, (conc. low, high, index low, high).
+# Averaging: 24 h for PM10, NO2, SO2; 8 h for O3 and CO. CO in mg/m3, the rest in ug/m3.
+# The top (Severe) band has no upper limit in the CPCB table; it is capped here at index 500.
+AQI_BP = {
+    "pm25": PM25_BP,
+    "pm10": [(0, 50, 0, 50), (50, 100, 50, 100), (100, 250, 100, 200), (250, 350, 200, 300), (350, 430, 300, 400), (430, 510, 400, 500)],
+    "no2": [(0, 40, 0, 50), (40, 80, 50, 100), (80, 180, 100, 200), (180, 280, 200, 300), (280, 400, 300, 400), (400, 520, 400, 500)],
+    "so2": [(0, 40, 0, 50), (40, 80, 50, 100), (80, 380, 100, 200), (380, 800, 200, 300), (800, 1600, 300, 400), (1600, 2400, 400, 500)],
+    "o3": [(0, 50, 0, 50), (50, 100, 50, 100), (100, 168, 100, 200), (168, 208, 200, 300), (208, 748, 300, 400), (748, 1000, 400, 500)],
+    "co": [(0, 1.0, 0, 50), (1.0, 2.0, 50, 100), (2.0, 10, 100, 200), (10, 17, 200, 300), (17, 34, 300, 400), (34, 50, 400, 500)],
+}
+AVG_H = {"pm25": 24, "pm10": 24, "no2": 24, "so2": 24, "o3": 8, "co": 8}
+
+
+def subindex(pol, c):
+    """CPCB sub-index of one pollutant from its averaged concentration."""
+    c = float(c)
+    if c < 0:
+        raise ValueError("negative concentration")
+    for bl, bh, il, ih in AQI_BP[pol]:
+        if c <= bh:
+            return round(il + (ih - il) * (c - bl) / (bh - bl))
+    return 500
+
+
+def aqi(subs):
+    """India's AQI: the highest sub-index. CPCB needs at least 3 pollutants, one of them PM2.5 or PM10."""
+    subs = {k: v for k, v in subs.items() if v is not None}
+    main = max(subs, key=subs.get)
+    complete = len(subs) >= 3 and ("pm25" in subs or "pm10" in subs)
+    return {"aqi": subs[main], "main": main, "category": category(subs[main]), "complete": complete, "sub": subs}
+
+
 def pm25_subindex(c):
     c = float(c)
     if c < 0:

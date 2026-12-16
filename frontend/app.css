@@ -423,8 +423,8 @@ body.is-sat #map, body.is-sat .maploader { background: #20262a; }
 .stn-dot { display: block; width: 12px; height: 12px; border-radius: 50%; border: 2.5px solid var(--ink); background: #fff; margin-left: 2px; }
 
 /* ---------- city card: AQI and wind ---------- */
-.cc__row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--muted); }
-.cc__aqi { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.cc__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 3px 10px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.cc__aqi { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; }
 .cc__aqi small { font-size: 12px; }
 .cc__aqi b { font-family: var(--mono); font-size: 13px; color: var(--ink); }
 .cc__aqi b::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; background: var(--b, var(--faint)); vertical-align: 1px; }
@@ -514,8 +514,19 @@ body.show-stn .stn__v { opacity: 1; }
 .pulse.is-off { display: none; }
 .tabs__ink { transition: transform .35s var(--ease-out), width .35s var(--ease-out), opacity .2s; }
 
+/* ---------- the AQI, pollutant by pollutant ---------- */
+.aqib { display: grid; gap: 8px; }
+.aqib__row { display: grid; grid-template-columns: 118px 1fr 36px; gap: 10px; align-items: center; font-size: 13px; }
+.aqib__row span small { display: block; font-size: 11px; color: var(--muted); }
+.aqib__row.main span { font-weight: 600; }
+.aqib__bar { height: 10px; border-radius: 5px; background: var(--surface); overflow: hidden; }
+.aqib__bar i { display: block; height: 100%; border-radius: 5px; }
+.aqib__row b { text-align: right; font-size: 13px; }
+
 /* ---------- the sensor planner ---------- */
 .chartbox--xs { height: 130px; }
+.stale { margin: 8px 0 0; padding: 8px 12px; border-radius: var(--r-sm); background: var(--verify-soft); color: var(--verify); font-size: 13px; }
+#planBtn.is-stale { box-shadow: 0 0 0 3px var(--verify-soft), 0 0 0 4px var(--verify); }
 .how3 { list-style: none; margin: 18px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .how3 li { display: grid; gap: 8px; align-content: start; padding: 12px; background: var(--surface); border-radius: var(--r-sm); }
 .how3__n { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--ink); color: #fff; font: 600 12px/1 var(--mono); }

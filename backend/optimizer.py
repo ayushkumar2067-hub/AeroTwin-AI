@@ -39,7 +39,7 @@ def _greedy(cov, w, noise, K, min_sep_km, xy, fixed=None):
 
 def plan(E, K=3, vuln_emphasis=1.0, pollution_emphasis=1.0, min_sep_km=2.0):
     g, gp, st = E.grid, E.gp, E.st
-    K = int(max(1, min(K, 10)))
+    K = int(max(1, min(K, 15)))
     xy0, r0, w0 = E._slice(E.i0)
     _, var, cov = gp.predict(xy0, r0, w0, g.xy, full_cov=True)
     fut = [k for k, kd in enumerate(E.frame_kind) if kd == "forecast"][:24]
@@ -49,7 +49,7 @@ def plan(E, K=3, vuln_emphasis=1.0, pollution_emphasis=1.0, min_sep_km=2.0):
 
     chosen, gains, cov_after, total0 = _greedy(cov, w, noise, K, min_sep_km, g.xy)
     # naive baseline: highest forecast concentration cells, same separation rule
-    KMAX = max(K, 8)
+    KMAX = 15  # the curve always runs to the most sensors the planner offers
     naive = []
     for c in np.argsort(-c24):
         if all(np.hypot(*(g.xy[c] - g.xy[o])) >= min_sep_km for o in naive):

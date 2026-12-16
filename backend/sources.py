@@ -33,8 +33,12 @@ def _now_iso():
 
 
 # ---------------------------------------------------------------- fetchers
+GASES = ("nitrogen_dioxide", "ozone", "carbon_monoxide", "sulphur_dioxide")
+
+
 def fetch_cams():
-    """CAMS regional PM2.5/PM10 (Open-Meteo) on a 3x3 lattice over the study area, UTC hourly."""
+    """CAMS regional pollutants (Open-Meteo) on a 3x3 lattice over the study area, UTC hourly: PM2.5 and PM10,
+    and the gases India's AQI also uses (NO2, O3, CO, SO2; all in ug/m3)."""
     s, w, n, e = C.BBOX
     lats = [s, (s + n) / 2, n]
     lons = [w, (w + e) / 2, e]
@@ -42,13 +46,14 @@ def fetch_cams():
     res = _get(OPEN_METEO_AQ, {
         "latitude": ",".join(f"{p[0]:.4f}" for p in pts),
         "longitude": ",".join(f"{p[1]:.4f}" for p in pts),
-        "hourly": "pm2_5,pm10",
+        "hourly": "pm2_5,pm10," + ",".join(GASES),
         "past_days": C.PAST_DAYS, "forecast_days": 3, "timezone": "GMT",
     })
     if isinstance(res, dict):
         res = [res]
     return {"points": [{"lat": p[0], "lon": p[1], "time": r["hourly"]["time"],
-                        "pm2_5": r["hourly"]["pm2_5"], "pm10": r["hourly"]["pm10"]}
+                        "pm2_5": r["hourly"]["pm2_5"], "pm10": r["hourly"]["pm10"],
+                        **{g: r["hourly"].get(g) for g in GASES}}
                        for p, r in zip(pts, res)]}
 
 

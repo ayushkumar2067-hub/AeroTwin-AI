@@ -33,6 +33,7 @@ class Engine:
         g.add_roads(raw["osm"]["roads"])
         g.add_facilities(raw["osm"]["facilities"])
         self.times, cams_at = cams_interpolator(raw["cams"]["points"], "pm2_5")
+        self._regional(raw["cams"]["points"])
         self.cams_grid = cams_at(g.lat, g.lon)                       # (N, T)
         self._align_weather(raw["weather"])
         st = self.st = ST.build(raw, g, cams_at, self.times, (provenance.get("cams") or {}).get("retrieved_at"))
@@ -62,6 +63,38 @@ class Engine:
         self.temp = col("temperature_2m")
         self.rh = col("relative_humidity_2m")
         self.rain = col("precipitation")
+
+    def _regional(self, points):
+        """City average of each CAMS pollutant at every hour, for India's multi-pollutant AQI.
+        Gases are regional (about 45 km): fine for a city AQI, not for street detail."""
+        keys = {"pm10": "pm10", "no2": "nitrogen_dioxide", "o3": "ozone", "co": "carbon_monoxide", "so2": "sulphur_dioxide"}
+        self.regional = {}
+        for pol, k in keys.items():
+            if not all(p.get(k) for p in points):
+                continue  # the offline snapshot has PM only
+            a = np.array([[np.nan if v is None else v for v in p[k]] for p in points], dtype=float)
+            s = np.nanmean(a, 0)
+            ok = ~np.isnan(s)
+            if ok.sum() < 24:
+                continue
+            s = np.interp(np.arange(len(s)), np.flatnonzero(ok), s[ok])
+            self.regional[pol] = s / 1000.0 if pol == "co" else s  # CO: ug/m3 -> mg/m3
+
+    def aqi_at(self, k, pm25_series):
+        """India's AQI at map hour k: PM2.5 from this model (24 h average up to k), the other pollutants
+        from CAMS (24 h or 8 h averages, as CPCB sets)."""
+        from . import alerts as AL
+        t = self.frame_t[k]
+        subs, conc = {}, {}
+        p = float(np.mean(pm25_series[max(0, k - 23):k + 1]))
+        subs["pm25"], conc["pm25"] = AL.subindex("pm25", p), round(p, 1)
+        for pol, s in self.regional.items():
+            h = AL.AVG_H[pol]
+            v = float(np.mean(s[max(0, t - h + 1):t + 1]))
+            subs[pol], conc[pol] = AL.subindex(pol, v), round(v, 2 if pol == "co" else 1)
+        out = AL.aqi(subs)
+        out["conc"] = conc
+        return out
 
     def wind(self, t):
         sp, d = self.wind_speed[t], self.wind_dir[t]

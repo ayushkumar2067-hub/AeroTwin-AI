@@ -29,6 +29,18 @@ class TestAQI(unittest.TestCase):
         self.assertEqual(alerts.category(101), "Moderately polluted")
         self.assertEqual(alerts.category(450), "Severe")
 
+    def test_other_pollutant_breakpoints(self):
+        # band edges from the CPCB National AQI table
+        for pol, c, si in [("pm10", 100, 100), ("pm10", 250, 200), ("no2", 80, 100), ("no2", 180, 200),
+                           ("o3", 100, 100), ("o3", 168, 200), ("co", 2.0, 100), ("co", 10, 200), ("so2", 380, 200)]:
+            self.assertEqual(alerts.subindex(pol, c), si, (pol, c))
+
+    def test_aqi_is_the_worst_subindex_and_needs_three(self):
+        a = alerts.aqi({"pm25": 47, "pm10": 25, "o3": 106})
+        self.assertEqual((a["aqi"], a["main"], a["complete"]), (106, "o3", True))
+        self.assertFalse(alerts.aqi({"pm25": 47, "pm10": 25})["complete"])
+        self.assertFalse(alerts.aqi({"no2": 30, "o3": 40, "co": 20})["complete"])  # needs PM2.5 or PM10
+
     def test_windows(self):
         self.assertEqual(alerts._windows([0, 1, 1, 0, 1]), [(1, 2), (4, 4)])
 
@@ -109,7 +121,7 @@ class TestPipeline(unittest.TestCase):
         self.assertTrue(all(g > 0 for g in gains))
         self.assertTrue(all(r <= 1.0 + 1e-6 for r in p["sd_ratio_after"]))  # sensors never add uncertainty
         c = p["curve"]["plan"]
-        self.assertEqual(len(c), 8)
+        self.assertEqual(len(c), 15)
         self.assertAlmostEqual(c[2], p["ewu_reduction_pct"], delta=0.15)  # the curve's 3rd point is this plan
         self.assertTrue(all(b >= a for a, b in zip(c, c[1:])))             # more sensors never remove less
 

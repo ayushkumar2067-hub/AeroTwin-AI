@@ -55,6 +55,8 @@ def meta():
         "n_facilities": len(e.grid.fac_list), "sensor_unit_cost_inr": C.SENSOR_UNIT_COST_INR,
         "model": {"trend_b0": round(float(e.beta[0]), 3), "road_effect_b1": round(float(e.beta[1]), 3),
                   "residual_decay_tau_h": e.tau, "gp": e.gp.params(), "forecast_sd_source": e.sd_source},
+        # India's AQI at every map hour, city-wide: PM2.5 from the model, other pollutants from CAMS
+        "aqi": [e.aqi_at(k, e.f_med.mean(1)) for k in range(len(e.frame_t))],
         # wind at every map hour: [speed m/s, direction it blows FROM in degrees]
         "wind": [[round(float(np.nan_to_num(e.wind_speed[t])), 1), round(float(np.nan_to_num(e.wind_dir[t])))]
                  for t in e.frame_t],
@@ -109,7 +111,7 @@ def cell(cell: int, k: int | None = None):
         "confidence": str(e.confidence(np.array([e.f_evid[k, cell]]))[0]),
         "local_evidence_pct": round(float(e.f_evid[k, cell]) * 100),
         "subindex_hourly_indicative": AL.pm25_subindex(med), "category": AL.category(AL.pm25_subindex(med)),
-        "pm25_24h": round(roll24, 1), "subindex_rolling24_end": AL.pm25_subindex(roll24),
+        "pm25_24h": round(roll24, 1), "aqi": e.aqi_at(k, e.f_med[:, cell]), "subindex_rolling24_end": AL.pm25_subindex(roll24),
         "category_24h": AL.category(AL.pm25_subindex(roll24)),
         "drivers": e.drivers(cell, k), "road_index": round(float(g.road[cell]), 2),
         "nearest_station_km": round(float(e.nearest_station_km[cell]), 1),
@@ -193,7 +195,7 @@ def hotspots():
 
 
 class PlanReq(BaseModel):
-    k: int = Field(3, ge=1, le=10)
+    k: int = Field(3, ge=1, le=15)
     vuln_emphasis: float = Field(1.0, ge=0, le=5)
     pollution_emphasis: float = Field(1.0, ge=0, le=3)
 

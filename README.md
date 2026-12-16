@@ -80,10 +80,10 @@ is in [docs/DESIGN_REVIEW.md](docs/DESIGN_REVIEW.md). The pitch and the demo scr
 | **Uncertainty layer** | Column height becomes the width of the 90% range: the tallest columns are where the city is blind. |
 | **How it works guide** (`/app.html#sim`) | A step-by-step tour that drives the map: the regional forecast alone, busy roads alone, the 13 station squares, how one simulated reading is built (a waterfall of its seven ingredients), what the model sees, and the marking: the hidden rules it recovered and a hide-a-station test you can run on any station. Opened from the "Simulated stations" chip. |
 | **Find a place** | Search any school, hospital, clinic or station by name, or share your location, and the map flies to that square. |
-| **City card** | The city mean, its AQI (CPCB PM2.5 sub-index, 24-hour average) and band at the chosen hour, the wind at that hour, and a countdown to the next city-wide episode. |
+| **City card** | The city mean, India's AQI (worst of six pollutants, CPCB method) with its main pollutant at the chosen hour, the wind at that hour, and a countdown to the next city-wide episode. |
 | **Location panel** | The estimate, the AQI over the last 24 hours, the worst and cleanest hours ahead with advice for sensitive people, its 90% range, the CPCB AQI band, what drives it (regional, station calibration, roads, local), a 72-hour chart and the schools and clinics in the square. |
 | **Warnings** | A city-wide episode bulletin, then one alert per place, in two tiers, with copy-ready advisories in English and Kannada. |
-| **Sensor planner** | Shows how far every square is from a station, then picks where K new sensors help most. Pick a goal (balanced, children and patients, dirtiest air, biggest gaps) and a number with a live cost. The result: blind-spot risk removed, squares the map is unsure about before and after, schools and hospitals that gain a nearby sensor, a chart of risk removed for 1 to 8 sensors, a before/after histogram of uncertainty, a Before/After switch on the map, the comparison with the most-polluted-squares rule, and each site named after a nearby school or hospital. |
+| **Sensor planner** | Shows how far every square is from a station, then picks where K new sensors help most. Pick a goal (balanced, children and patients, dirtiest air, biggest gaps) and a number with a live cost. The result: blind-spot risk removed, squares the map is unsure about before and after, schools and hospitals that gain a nearby sensor, a chart of risk removed for 1 to 15 sensors, map pins on masts that rise from their own square, a before/after histogram of uncertainty, a Before/After switch on the map, the comparison with the most-polluted-squares rule, and each site named after a nearby school or hospital. |
 | **Hotspots** | The highest squares, with what drives them and a suggested inspection. |
 | **Model card** | Data provenance, hold-out accuracy against two baselines, interval coverage, forecast error by lead time, fitted parameters, limitations. |
 
@@ -260,6 +260,31 @@ From the offline snapshot of 16 Dec 2026, using **simulated** stations:
 
 These numbers come from **simulated** station data. They show the pipeline works end to end; they
 are not real-world accuracy. With `OPENAQ_API_KEY` set, the same code reports real numbers.
+
+### Accuracy check against real readings (16 Dec 2026)
+
+The stations here are simulated, so we checked the numbers against public, measured city averages
+for the same evening. Those sites (IQAir, aqi.in) mix CPCB and low-cost sensors and report the US AQI
+scale, so this is a sanity check, not a validation.
+
+| Time (IST) | Real city average PM2.5 | Simulated stations | AeroTwin map | CAMS alone |
+|---|---|---|---|---|
+| 17:30 | about 27 (aqi.in's daily low, US AQI 84) | 29.8 | 26.8 | 21.9 |
+| 19:30 | 41.5 (IQAir) to 46 (aqi.in) | 36.1 | 33.3 | 25.7 |
+
+In the afternoon the map matched. In the evening it read about 20% low, and CAMS alone about 40%
+low. So the station correction does real work, and the evening rise is still under-forecast.
+One evening is too little evidence to re-tune the simulation; a free OpenAQ key replaces it with
+measured CPCB readings.
+
+### India's AQI, computed the CPCB way
+
+The AQI is the highest sub-index of PM2.5 (this model, 24-hour average) and PM10, NO2, SO2 (CAMS,
+24 hours), O3 and CO (CAMS, 8 hours), with the CPCB National AQI breakpoints. CPCB needs at least three
+pollutants, one of them PM2.5 or PM10; with PM only (the offline snapshot) the app says the AQI is
+incomplete. On 16 Dec 2026 the PM2.5-only figure was 47 (Good), while the full AQI was 106 (Moderately
+polluted), set by ozone. The Model tab shows every sub-index. The gases are regional (about 45 km),
+and CAMS ozone tends to run high over South Asia.
 
 ## Run it
 
