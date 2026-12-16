@@ -75,9 +75,10 @@ is in [docs/DESIGN_REVIEW.md](docs/DESIGN_REVIEW.md). The pitch and the demo scr
 
 | Screen | What you see |
 |---|---|
-| **Overview page** (`/`) | The story: the problem, the method as a sideways-scrolling reel of five steps, the gap in station coverage, the sensor planner, questions. |
-| **Live map, 3D** (`/app.html`) | All 702 squares as columns, each as tall as its PM2.5. The city "rises" on load. Scrub or play 72 hours: 24 estimated, 48 forecast. Switch to a flat view at any time. |
+| **Overview page** (`/`) | The story: the problem, the method as a sideways-scrolling reel of five steps, a pinned scroll film of Friday's forecast episode arriving hour by hour, the gap in station coverage, the sensor planner, questions. |
+| **Live map, 3D** (`/app.html`) | All 702 squares as columns, each as tall as its PM2.5. The city "rises" on load. Scrub or play 72 hours (24 estimated, 48 forecast) on a timeline that charts the city mean and marks the episode. Switch to a flat view, or from the map to a **satellite** basemap, at any time. Camera presets fly to the whole city, the forecast peak or the picked square; a demo mode orbits and plays. |
 | **Uncertainty layer** | Column height becomes the width of the 90% range: the tallest columns are where the city is blind. |
+| **City card** | The city mean and its AQI band at the chosen hour, and a countdown to the next city-wide episode. |
 | **Location panel** | The estimate, its 90% range, the CPCB AQI band, what drives it (regional, station calibration, roads, local), a 72-hour chart and the schools and clinics in the square. |
 | **Warnings** | A city-wide episode bulletin, then one alert per place, in two tiers, with copy-ready advisories in English and Kannada. |
 | **Sensor planner** | Choose K sensors. Pins drop on the chosen sites, and the uncertainty columns around them fall. Compared side by side with the naive choice. |
@@ -110,7 +111,7 @@ flowchart LR
   end
 
   subgraph Frontend["Browser (no build step)"]
-    LAND["index.html<br/>overview page, sideways reel,<br/>Lenis smooth scroll"]
+    LAND["index.html<br/>overview page, sideways reel,<br/>episode scroll film, Lenis"]
     APP["app.html / app.js<br/>MapLibre GL 3D columns,<br/>GSAP motion, Chart.js"]
   end
 
@@ -133,6 +134,7 @@ flowchart LR
   API -- JSON --> APP
   API -- static files --> LAND
   TILES["OpenFreeMap<br/>vector basemap"] --> APP
+  SAT["Esri World Imagery<br/>satellite tiles"] --> APP
 ```
 
 ### What happens on one request
@@ -214,9 +216,9 @@ log PM2.5(x, t) = log CAMS(x, t) + b0 + b1 · road(x) + δ(hour) + r(x, t)
 | Language | **Python 3**, **JavaScript** (no framework) | Small, readable, no build step to break during a demo |
 | Numerics | **NumPy** | The GP, kriging, fitting and the planner are written directly, about 1,200 lines, with no ML framework |
 | API | **FastAPI** + **Uvicorn** | Typed endpoints, and it serves the static front end too |
-| Map | **MapLibre GL JS 5** with **OpenFreeMap** vector tiles | Open source and needs no API key. Draws 702 squares as 3D `fill-extrusion` columns driven by feature-state, with 3D buildings at street zoom |
+| Map | **MapLibre GL JS 5** with **OpenFreeMap** vector tiles, **Esri World Imagery** for the satellite view | Open source and needs no API key. Draws 702 squares as 3D `fill-extrusion` columns driven by feature-state, with 3D buildings at street zoom; the satellite raster slots in under the labels and columns |
 | Motion | **GSAP 3** | The city rising on load, column height tweens on the timeline, panel entrances, count-ups |
-| Scrolling | **Lenis**, plus a sticky-pinned sideways reel | Smooth scrolling and anchor glides on the overview page; vertical scroll slides the five method steps sideways |
+| Scrolling | **Lenis**, a sticky-pinned sideways reel and a pinned scroll film | Smooth scrolling and anchor glides on the overview page; vertical scroll slides the five method steps sideways, then scrubs 19 pre-rendered forecast hours of the live map |
 | Charts | **Chart.js 4** | The 72-hour timeline with its 90% band |
 | Line figure | **Hairline** (MIT) kernel, with a custom figure | An isometric line drawing of the city's squares on the map's loading screen and empty panel, which answers the pointer |
 | Tests | Python **unittest** (17 tests) | Kriging, fitting, alerts, the planner, the API |
@@ -295,8 +297,9 @@ density, and the app shows a banner saying so.
 | `backend/optimizer.py` | Greedy exposure-weighted variance-reduction sensor siting |
 | `backend/validation.py` | Leave-one-station-out validation against distance weighting and raw CAMS |
 | `backend/api.py` | FastAPI endpoints and the static front end |
-| `frontend/index.html` | Overview page: static HTML on the `assets/` design kit, sideways reel, Lenis |
-| `frontend/app.html`, `app.js`, `app.css` | The live map: MapLibre 3D, GSAP, Chart.js. The tab, square and hour are kept in the URL |
+| `frontend/index.html` | Overview page: static HTML on the `assets/` design kit, sideways reel, episode scroll film, Lenis |
+| `frontend/img/episode/` | The 19 live-map frames the episode film scrubs through, rendered from the app headless |
+| `frontend/app.html`, `app.js`, `app.css` | The live map: MapLibre 3D, GSAP, Chart.js. The tab, square, hour and basemap are kept in the URL |
 | `frontend/hairline/` | The line figure on the loading screen and empty panel (Hairline kernel, MIT) |
 | `tests/test_core.py` | Unit tests |
 | `docs/` | Design review, pitch and demo script, revised blueprint |
@@ -307,7 +310,7 @@ AI was used heavily on this project, and I want to be upfront about how.
 
 **What I did.** I chose the problem statement and wrote the original AeroTwin blueprint. I directed
 the build at every step. I reviewed what the AI produced and decided what changed: replacing the
-flat map with a 3D city, adding the sideways scroll and the click feedback, and choosing the design
+flat map with a 3D city, adding the sideways scroll, the episode scroll film, the satellite view and the click feedback, and choosing the design
 and motion tools. I ran the app and checked the result in the browser, and I own the decisions in
 this README and the pitch.
 
@@ -357,6 +360,7 @@ responsible for the problem, the choices, and checking that it is right.
 - Open-Meteo Air Quality API (Copernicus CAMS) and Forecast API: CC BY 4.0
 - OpenStreetMap contributors, via the Overpass API: ODbL
 - OpenFreeMap basemap tiles (OpenMapTiles schema), © OpenStreetMap contributors
+- Satellite view: Esri World Imagery (© Esri, Maxar, Earthstar Geographics), credited on the map
 - OpenAQ v3 (optional)
 - CPCB PM2.5 sub-index breakpoints and the NAAQS 24-hour standard (60 µg/m³)
 - Hairline drawing kernel: MIT, © Lucas Markes ([frontend/hairline/NOTICE.md](frontend/hairline/NOTICE.md))

@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://unpkg.com" crossorigin>
   <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Reddit+Sans:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Reddit+Sans:wght@300..700&family=JetBrains+Mono:wght@400..600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css">
   <link rel="stylesheet" href="app.css">
 </head>
@@ -23,62 +23,99 @@
     <span class="mark" data-mark="arc" aria-hidden="true"></span>
     <span class="brand__name">AeroTwin AI</span>
   </a>
-  <h1 class="top__title">Bengaluru air quality, 1&nbsp;km grid</h1>
+  <span class="top__sep" aria-hidden="true"></span>
+  <h1 class="top__title">Bengaluru <span>· 1 km air quality</span></h1>
   <div class="status">
-    <span id="modeBadge" class="badge">Loading…</span>
-    <span id="issueTime" class="muted mono"></span>
-    <button id="refreshBtn" class="btn btn--ghost" type="button">Refresh data</button>
+    <div class="chipwrap">
+      <button id="modeBadge" class="chip" type="button" aria-expanded="false" aria-controls="simNote">Loading…</button>
+      <div id="simNote" class="popover" role="note" hidden>
+        <b>Simulated station readings.</b> CAMS, weather and OpenStreetMap inputs are real; station values are
+        simulated because no OpenAQ key is set. The accuracy figures show the method works, not how it does on real sensors.
+      </div>
+    </div>
+    <span id="issueTime" class="chip chip--quiet mono"></span>
+    <button id="refreshBtn" class="btn btn--ghost btn--icon" type="button" aria-label="Refresh data (about 2 minutes)" title="Refresh data">
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.2 6.2A5.5 5.5 0 1 0 13.5 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M13.8 2.6v3.9H9.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
   </div>
 </header>
-
-<div id="simBanner" class="banner" role="note" hidden>
-  <strong>Simulated station readings.</strong>
-  CAMS, weather and OpenStreetMap inputs are real; station values are simulated because no OpenAQ key is set.
-  The accuracy figures show the method works, not how it does on real sensors.
-</div>
 
 <main class="layout">
   <section class="mapwrap" aria-label="Map">
     <div id="map" tabindex="0" aria-label="3D PM2.5 map of Bengaluru: each 1 km square rises with its PM2.5. With a square selected, arrow keys move between squares; plus and minus zoom."></div>
     <div id="mapLoad" class="maploader" aria-hidden="true"><div class="hl hl--load" data-hl-host="airshed" data-hl-play></div>Building the 3D city</div>
-    <div id="legend" class="legend"></div>
-    <div class="mapbar">
-      <div class="seg" role="radiogroup" aria-label="Map layer">
-        <button class="seg__btn is-on" type="button" role="radio" aria-checked="true" data-layer="pm">PM2.5</button>
-        <button class="seg__btn" type="button" role="radio" aria-checked="false" data-layer="unc">Uncertainty</button>
+
+    <div class="float float--tl">
+      <section id="cityCard" class="fcard citycard" aria-label="City now" aria-live="polite"></section>
+      <div id="legend" class="fcard legend"></div>
+    </div>
+
+    <div class="float float--tr" role="group" aria-label="Map style">
+      <div class="seg seg--card" role="radiogroup" aria-label="Basemap">
+        <button class="seg__btn is-on" type="button" role="radio" aria-checked="true" data-base="map" aria-label="Map">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 3.5 5.5 2l5 1.5 4-1.5v10.5l-4 1.5-5-1.5-4 1.5z M5.5 2v10.5 M10.5 3.5V14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span class="lbl">Map</span></button>
+        <button class="seg__btn" type="button" role="radio" aria-checked="false" data-base="sat" aria-label="Satellite">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2 8h12M8 1.8c2 2 2 10.4 0 12.4M8 1.8c-2 2-2 10.4 0 12.4" fill="none" stroke="currentColor" stroke-width="1.1"/></svg><span class="lbl">Satellite</span></button>
       </div>
-      <div class="seg" role="radiogroup" aria-label="Map view">
-        <button class="seg__btn is-on" type="button" role="radio" aria-checked="true" data-view="3d">3D</button>
-        <button class="seg__btn" type="button" role="radio" aria-checked="false" data-view="2d">Flat</button>
+      <div class="seg seg--card" role="group" aria-label="Camera">
+        <button class="seg__btn" type="button" data-cam="city" title="Whole city">City</button>
+        <button class="seg__btn" type="button" data-cam="episode" title="Jump to the forecast peak">Peak</button>
+        <button class="seg__btn" type="button" data-cam="sel" title="Fly to the selected square">Selected</button>
+        <button class="seg__btn" type="button" data-cam="demo" aria-pressed="false" title="Slow orbit and play, for a demo screen">Demo</button>
       </div>
-      <button id="playBtn" class="btn btn--icon" type="button" aria-label="Play timeline" aria-pressed="false">
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path class="i-play" d="M4.5 2.8v10.4L13 8z" fill="currentColor"/><path class="i-pause" d="M4 3h3v10H4zM9 3h3v10H9z" fill="currentColor"/></svg>
-      </button>
-      <label class="sr" for="slider">Time</label>
-      <input id="slider" type="range" min="0" max="71" value="23">
-      <output id="timeLabel" class="timelabel" for="slider"></output>
+    </div>
+
+    <div class="dock">
+      <div class="dock__row">
+        <div class="seg" role="radiogroup" aria-label="Map layer">
+          <button class="seg__btn is-on" type="button" role="radio" aria-checked="true" data-layer="pm">PM2.5</button>
+          <button class="seg__btn" type="button" role="radio" aria-checked="false" data-layer="unc">Uncertainty</button>
+        </div>
+        <div class="seg" role="radiogroup" aria-label="Map view">
+          <button class="seg__btn is-on" type="button" role="radio" aria-checked="true" data-view="3d">3D</button>
+          <button class="seg__btn" type="button" role="radio" aria-checked="false" data-view="2d">Flat</button>
+        </div>
+        <output id="timeLabel" class="timelabel" for="slider"></output>
+        <button id="speedBtn" class="seg__btn speed" type="button" aria-label="Playback speed">1×</button>
+        <button id="playBtn" class="btn btn--icon" type="button" aria-label="Play timeline" aria-pressed="false">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path class="i-play" d="M4.5 2.8v10.4L13 8z" fill="currentColor"/><path class="i-pause" d="M4 3h3v10H4zM9 3h3v10H9z" fill="currentColor"/></svg>
+        </button>
+      </div>
+      <div class="track">
+        <svg id="trackArt" class="track__art" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <label class="sr" for="slider">Hour</label>
+        <input id="slider" type="range" min="0" max="71" value="23">
+        <div id="trackTicks" class="track__ticks" aria-hidden="true"></div>
+      </div>
     </div>
     <p id="timeLive" class="sr" aria-live="polite"></p>
   </section>
 
   <aside class="panel" id="panel" tabindex="-1" aria-label="Details">
+    <button class="sheet__handle" type="button" aria-label="Expand or collapse the panel"><span></span></button>
     <div class="tabs" role="tablist" aria-label="Panels">
       <span class="tabs__ink" aria-hidden="true"></span>
-      <button class="tab" type="button" role="tab" id="t-cell" aria-controls="tab-cell" data-tab="cell">Location</button>
-      <button class="tab" type="button" role="tab" id="t-alerts" aria-controls="tab-alerts" data-tab="alerts">Warnings</button>
-      <button class="tab" type="button" role="tab" id="t-plan" aria-controls="tab-plan" data-tab="plan">Sensor planner</button>
-      <button class="tab" type="button" role="tab" id="t-hot" aria-controls="tab-hot" data-tab="hot">Hotspots</button>
-      <button class="tab" type="button" role="tab" id="t-model" aria-controls="tab-model" data-tab="model">Model card</button>
+      <button class="tab" type="button" role="tab" id="t-cell" aria-controls="tab-cell" data-tab="cell">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5s4.8-4.4 4.8-8.1a4.8 4.8 0 0 0-9.6 0c0 3.7 4.8 8.1 4.8 8.1z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="6.4" r="1.7" fill="currentColor"/></svg>Location</button>
+      <button class="tab" type="button" role="tab" id="t-alerts" aria-controls="tab-alerts" data-tab="alerts">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 14.3 13H1.7z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.5v3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.3" r=".8" fill="currentColor"/></svg>Warnings<span id="alertCount" class="tab__n"></span></button>
+      <button class="tab" type="button" role="tab" id="t-plan" aria-controls="tab-plan" data-tab="plan">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2" fill="currentColor"/><path d="M4.4 4.4a5 5 0 0 0 0 7.2M11.6 4.4a5 5 0 0 1 0 7.2M2.3 2.3a8 8 0 0 0 0 11.4M13.7 2.3a8 8 0 0 1 0 11.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>Sensors</button>
+      <button class="tab" type="button" role="tab" id="t-hot" aria-controls="tab-hot" data-tab="hot">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.5c-3 0-4.8-2-4.8-4.6 0-2.9 2.6-4.4 3.2-7.4 1.9 1.3 2.6 3.2 2.4 4.6.9-.4 1.5-1.3 1.6-2.3 1.4 1.3 2.4 3 2.4 5.1 0 2.6-1.8 4.6-4.8 4.6z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>Hotspots</button>
+      <button class="tab" type="button" role="tab" id="t-model" aria-controls="tab-model" data-tab="model">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5V9M6.2 13.5V5.5M9.8 13.5V7.5M13.5 13.5V2.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Model</button>
     </div>
 
     <div class="tabbody" id="tab-cell" role="tabpanel" aria-labelledby="t-cell">
       <div id="cellEmpty" class="empty">
         <div class="hl hl--empty" data-hl-host="airshed" data-hl-label="A field of 1 km squares standing as tall as their PM2.5, waiting for one to be picked"></div>
+        <p class="eyebrow">Location</p>
         <h2>Pick a square on the map</h2>
-        <p>Each square shows the estimate, its 90% range, what drives it and 72 hours of timeline: 24 estimated, 48 forecast.
+        <p class="lead">Each square shows its estimate, a 90% range, what drives it and 72 hours of timeline: 24 estimated, 48 forecast.
            Faded squares have little station evidence nearby.</p>
-        <p class="muted">On a keyboard, open a place from Warnings or Hotspots, then move with the arrow keys on the map.</p>
-        <div id="cityStats" class="stats"></div>
+        <p class="muted small">On a keyboard, open a place from Warnings or Hotspots, then move with the arrow keys on the map.</p>
+        <div id="cityStats" class="tiles"></div>
       </div>
       <div id="cellBody" hidden></div>
     </div>
@@ -86,22 +123,25 @@
     <div class="tabbody" id="tab-alerts" role="tabpanel" aria-labelledby="t-alerts" hidden></div>
 
     <div class="tabbody" id="tab-plan" role="tabpanel" aria-labelledby="t-plan" hidden>
+      <p class="eyebrow">Sensor planner</p>
       <h2>Where should the next sensors go?</h2>
-      <p class="muted">Sites are ranked by how much <b>exposure-weighted uncertainty</b> each removes across the city:
+      <p class="lead">Sites are ranked by how much <b>exposure-weighted uncertainty</b> each removes:
         squares with schools, hospitals and high forecast pollution count more.</p>
-      <div class="field">
-        <label for="kInput">Sensors to deploy</label><output id="kVal" for="kInput">3</output>
-        <input id="kInput" type="range" min="1" max="8" value="3">
+      <div class="sliders">
+        <div class="field">
+          <label for="kInput">Sensors to deploy</label><output id="kVal" for="kInput">3</output>
+          <input id="kInput" type="range" min="1" max="8" value="3">
+        </div>
+        <div class="field">
+          <label for="vInput">Weight on schools and hospitals</label><output id="vVal" for="vInput">1.0</output>
+          <input id="vInput" type="range" min="0" max="5" step="0.5" value="1">
+        </div>
+        <div class="field">
+          <label for="pInput">Weight on pollution level</label><output id="pVal" for="pInput">1.0</output>
+          <input id="pInput" type="range" min="0" max="3" step="0.5" value="1">
+        </div>
       </div>
-      <div class="field">
-        <label for="vInput">Weight on schools and hospitals</label><output id="vVal" for="vInput">1.0</output>
-        <input id="vInput" type="range" min="0" max="5" step="0.5" value="1">
-      </div>
-      <div class="field">
-        <label for="pInput">Weight on pollution level</label><output id="pVal" for="pInput">1.0</output>
-        <input id="pInput" type="range" min="0" max="3" step="0.5" value="1">
-      </div>
-      <button id="planBtn" class="btn" type="button">Plan sensor sites</button>
+      <button id="planBtn" class="btn btn--wide" type="button">Plan sensor sites</button>
       <div id="planOut" aria-live="polite"></div>
     </div>
 
@@ -109,6 +149,8 @@
     <div class="tabbody" id="tab-model" role="tabpanel" aria-labelledby="t-model" hidden></div>
   </aside>
 </main>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js" crossorigin></script>
 <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.1/dist/gsap.min.js" crossorigin></script>

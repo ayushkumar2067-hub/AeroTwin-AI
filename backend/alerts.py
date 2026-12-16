@@ -41,15 +41,15 @@ def advisory(tier, kinds, start, end, peak, lo, hi):
     who = "school" if "school" in kinds or "kindergarten" in kinds else "facility"
     if tier == "WARNING":
         en = (f"AeroTwin advisory: PM2.5 near your {who} is forecast to exceed the 24-h national standard "
-              f"({C.PM25_THRESHOLD:.0f} ug/m3) from {start} to {end}, peaking near {peak:.0f} ug/m3 "
+              f"({C.PM25_THRESHOLD:.0f} µg/m³) from {start} to {end}, peaking near {peak:.0f} µg/m³ "
               f"(90% range {lo:.0f}-{hi:.0f}). Please review strenuous outdoor activities in this window "
               f"and re-check the next update. This is a forecast, not a measurement.")
         kn = (f"ಏರೋಟ್ವಿನ್ ಸೂಚನೆ: {start} ರಿಂದ {end} ವರೆಗೆ ನಿಮ್ಮ ಸಮೀಪ PM2.5 ಮಟ್ಟ ರಾಷ್ಟ್ರೀಯ ಮಿತಿಯನ್ನು "
               f"ಮೀರುವ ಸಾಧ್ಯತೆ ಇದೆ (ಗರಿಷ್ಠ ಸುಮಾರು {peak:.0f}). ಈ ಸಮಯದಲ್ಲಿ ಹೊರಾಂಗಣ ಕಠಿಣ ಚಟುವಟಿಕೆಗಳನ್ನು "
               f"ಮರುಪರಿಶೀಲಿಸಿ. ಇದು ಮುನ್ಸೂಚನೆ, ಅಳತೆ ಅಲ್ಲ.")
     else:
-        en = (f"AeroTwin verification request: PM2.5 near this {who} may exceed {C.PM25_THRESHOLD:.0f} ug/m3 "
-              f"between {start} and {end} (upper estimate {hi:.0f} ug/m3), but local evidence is weak. "
+        en = (f"AeroTwin verification request: PM2.5 near this {who} may exceed {C.PM25_THRESHOLD:.0f} µg/m³ "
+              f"between {start} and {end} (upper estimate {hi:.0f} µg/m³), but local evidence is weak. "
               f"Recommend a spot check with a portable monitor before issuing any advisory.")
         kn = (f"ಏರೋಟ್ವಿನ್ ಪರಿಶೀಲನಾ ವಿನಂತಿ: {start} ರಿಂದ {end} ವರೆಗೆ PM2.5 ಹೆಚ್ಚಾಗಬಹುದು, ಆದರೆ ಸ್ಥಳೀಯ "
               f"ಮಾಹಿತಿ ಕಡಿಮೆ ಇದೆ. ಸೂಚನೆ ನೀಡುವ ಮೊದಲು ಪೋರ್ಟಬಲ್ ಮಾನಿಟರ್ ಮೂಲಕ ಪರಿಶೀಲಿಸಿ.")

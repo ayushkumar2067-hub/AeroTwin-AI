@@ -67,7 +67,7 @@ def plan(E, K=3, vuln_emphasis=1.0, pollution_emphasis=1.0, min_sep_km=2.0):
         reason = (f"Removes {gn * 100:.1f}% of city blind-spot risk. "
                   f"{n_sch} schools and {n_hos} hospitals/clinics within 1.5 km; "
                   f"nearest existing station {E.nearest_station_km[c]:.1f} km away; "
-                  f"forecast 24 h mean {c24[c]:.0f} ug/m3.")
+                  f"forecast 24 h mean {c24[c]:.0f} µg/m³.")
         sites.append({"rank": rank, "cell": c, "lat": float(g.lat[c]), "lon": float(g.lon[c]),
                       "gain_pct": round(gn * 100, 1), "schools_1_5km": n_sch, "health_1_5km": n_hos,
                       "nearest_station_km": round(float(E.nearest_station_km[c]), 1),
