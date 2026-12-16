@@ -108,6 +108,10 @@ class TestPipeline(unittest.TestCase):
         gains = [s["gain_pct"] for s in p["sites"]]
         self.assertTrue(all(g > 0 for g in gains))
         self.assertTrue(all(r <= 1.0 + 1e-6 for r in p["sd_ratio_after"]))  # sensors never add uncertainty
+        c = p["curve"]["plan"]
+        self.assertEqual(len(c), 8)
+        self.assertAlmostEqual(c[2], p["ewu_reduction_pct"], delta=0.15)  # the curve's 3rd point is this plan
+        self.assertTrue(all(b >= a for a, b in zip(c, c[1:])))             # more sensors never remove less
 
     def test_alerts_structure(self):
         a = alerts.build_alerts(self.E)

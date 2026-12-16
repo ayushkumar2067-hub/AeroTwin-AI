@@ -83,7 +83,7 @@ is in [docs/DESIGN_REVIEW.md](docs/DESIGN_REVIEW.md). The pitch and the demo scr
 | **City card** | The city mean, its AQI (CPCB PM2.5 sub-index, 24-hour average) and band at the chosen hour, the wind at that hour, and a countdown to the next city-wide episode. |
 | **Location panel** | The estimate, the AQI over the last 24 hours, the worst and cleanest hours ahead with advice for sensitive people, its 90% range, the CPCB AQI band, what drives it (regional, station calibration, roads, local), a 72-hour chart and the schools and clinics in the square. |
 | **Warnings** | A city-wide episode bulletin, then one alert per place, in two tiers, with copy-ready advisories in English and Kannada. |
-| **Sensor planner** | Choose K sensors. Pins drop on the chosen sites, and the uncertainty columns around them fall. Compared side by side with the naive choice. |
+| **Sensor planner** | Shows how far every square is from a station, then picks where K new sensors help most. Pick a goal (balanced, children and patients, dirtiest air, biggest gaps) and a number with a live cost. The result: blind-spot risk removed, squares the map is unsure about before and after, schools and hospitals that gain a nearby sensor, a chart of risk removed for 1 to 8 sensors, a before/after histogram of uncertainty, a Before/After switch on the map, the comparison with the most-polluted-squares rule, and each site named after a nearby school or hospital. |
 | **Hotspots** | The highest squares, with what drives them and a suggested inspection. |
 | **Model card** | Data provenance, hold-out accuracy against two baselines, interval coverage, forecast error by lead time, fitted parameters, limitations. |
 

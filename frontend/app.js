@@ -50,6 +50,11 @@ const ICON = {
   copy: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>',
 };
 
+// the uncertainty (log SD) a square shows: with a plan, the nowcast before or after the new sensors
+function uncSd(i, k) {
+  if (!S.planRatio) return S.frames.sd[k][i];
+  return S.frames.sd[S.meta.k0][i] * (S.planAfter ? S.planRatio[i] : 1);
+}
 function rampRGB(stops, v) {
   if (v <= stops[0][0]) return stops[0][1];
   for (let i = 1; i < stops.length; i++) {
@@ -131,6 +136,7 @@ async function init() {
   badge.title = "How the station data and the model work";
   if (!sim) $("guideCardSub").textContent = "A short guide to the data and the model, on the map";
   $("issueTime").textContent = "Issued " + meta.times[meta.k0].ist;
+  planCost();
   $("slider").max = meta.times.length - 1;
 
   const u = readUrl();
@@ -139,6 +145,7 @@ async function init() {
   $("slider").value = S.k;
   S.pendingCell = u.cell != null && u.cell >= 0 && u.cell < n ? u.cell : null;
   drawTrack();
+  planIntro();
   buildMap();
   render();
   cityStats();
@@ -168,6 +175,11 @@ function camPad() {
   const left = document.querySelector(".float--tl").offsetWidth + 24;
   return { top: 56, bottom: dock + 28, left: Math.min(left, innerWidth * 0.22), right: $("panel").offsetWidth + 28 };
 }
+
+// Point moves (flyTo, easeTo) shift their target with an offset, never with padding: MapLibre keeps
+// a move's padding on the map, and the next fitBounds adds its own on top. Past the screen width
+// that fit is refused without a word, and the camera stays where it was.
+function camOffset() { const p = camPad(); return [(p.left - p.right) / 2, (p.top - p.bottom) / 2]; }
 
 function buildMap() {
   if (typeof maplibregl === "undefined") return mapFailed("The map library could not load (are you offline?).");
@@ -312,8 +324,8 @@ function hoverHtml(i) {
   if (S.scene === "evidence") return `<b>${fmt(S.frames.evid[S.meta.k0][i] * 100)}<small>%</small></b><span>From station readings · ${fmt(S.grid.nearest_station_km[i], 1)} km to a station</span>`;
   if (S.scene === "stations") return S.stationCells.has(i) ? `<b>Station square</b><span>Has a reading</span>` : `<b>No reading here</b><span>The model must estimate it</span>`;
   if (S.layer === "unc") {
-    const sd = S.planRatio ? S.frames.sd[S.meta.k0][i] * S.planRatio[i] : S.frames.sd[k][i];
-    return `<b>±${fmt((Math.exp(1.645 * sd) - 1) * 100)}% <small>90% range</small></b><span>${S.planRatio ? "After the planned sensors" : timeText(t)}</span>`;
+    const sd = uncSd(i, k);
+    return `<b>±${fmt((Math.exp(1.645 * sd) - 1) * 100)}% <small>90% range</small></b><span>${S.planRatio ? (S.planAfter ? "After the new sensors" : "Before the new sensors") : timeText(t)}</span>`;
   }
   const v = S.frames.med[k][i], b = aqiBand(v);
   return `<b>${fmt(v)} <small>${UNIT}</small></b><span><i style="background:${b[2]}"></i>${b[1]} · ${timeText(t)}</span>`;
@@ -350,7 +362,7 @@ function targetHeight(i) {
   const k = S.k;
   if (S.scene) return sceneLook(i)[0];
   if (S.layer === "pm") return S.frames.med[k][i];
-  const v = S.planRatio ? S.frames.sd[S.meta.k0][i] * S.planRatio[i] : S.frames.sd[k][i];
+  const v = uncSd(i, k);
   return (v / 0.25) * 90;
 }
 
@@ -365,7 +377,7 @@ function paintColors() {
       const ev = f.evid[k][i];
       c = mix(pmRGB(f.med[k][i]), fadeTo, ev >= 0.6 ? 0 : ev >= 0.25 ? 0.14 : 0.28); // faded = little evidence
     } else {
-      c = rampRGB(UNC_STOPS, S.planRatio ? f.sd[S.meta.k0][i] * S.planRatio[i] : f.sd[k][i]);
+      c = rampRGB(UNC_STOPS, uncSd(i, k));
     }
     map.setFeatureState({ source: "cells", id: i }, { c: rgb(c), ch: rgb(mix(c, white, 0.45)) });
   }
@@ -428,7 +440,7 @@ function markSelected(i, prev) {
 
 function flyToCell(i, zoom) {
   if (!S.mapReady) return;
-  const o = { center: [S.grid.lon[i], S.grid.lat[i]], zoom: Math.max(S.map.getZoom(), zoom || 12.3), padding: camPad(),
+  const o = { center: [S.grid.lon[i], S.grid.lat[i]], zoom: Math.max(S.map.getZoom(), zoom || 12.3), offset: camOffset(),
     pitch: S.view === "3d" ? 58 : 0, bearing: S.map.getBearing(), speed: 0.9, curve: 1.3, essential: true };
   if (REDUCED) o.duration = 0; // a duration key set to undefined becomes NaN inside flyTo
   S.map.flyTo(o);
@@ -507,7 +519,7 @@ function legend() {
     $("legend").innerHTML = `<div class="legend__h"><b>Uncertainty</b><span>90% range</span></div>
       <div class="ramp" style="background:linear-gradient(90deg,${grad})"></div>
       <div class="ticks"><span>sure</span><span>±15%</span><span>±30%</span><span>±50%</span></div>
-      <p>${S.planRatio ? "<b>After the planned sensors</b> (nowcast)." : h + "Tall, dark squares are where the model knows least."}</p>`;
+      <p>${S.planRatio ? `<b>${S.planAfter ? "After" : "Before"} the new sensors.</b> Numbered pins: suggested sites. ×: the most polluted squares, the simple choice.` : h + "Tall, dark squares are where the model knows least."}</p>`;
   }
 }
 
@@ -573,7 +585,7 @@ async function selectCell(i, keepTab, opts = {}) {
   if (S.mapReady) {
     if (isNew || !opts.refresh) markSelected(i, prev);
     if (opts.fly) flyToCell(i, opts.zoom);
-    else if (opts.pan && !S.map.getBounds().contains([S.grid.lon[i], S.grid.lat[i]])) S.map.easeTo({ center: [S.grid.lon[i], S.grid.lat[i]], padding: camPad(), duration: REDUCED ? 0 : 450 });
+    else if (opts.pan && !S.map.getBounds().contains([S.grid.lon[i], S.grid.lat[i]])) S.map.easeTo({ center: [S.grid.lon[i], S.grid.lat[i]], offset: camOffset(), duration: REDUCED ? 0 : 450 });
   }
   if (!keepTab) { showTab("cell"); if (PHONE()) setSheet("half"); }
   writeUrl();
@@ -837,62 +849,215 @@ async function loadHotspots() {
 }
 
 /* ---------- Sensor planner ---------- */
-async function runPlan() {
-  const btn = $("planBtn");
-  btn.disabled = true; btn.textContent = "Planning…";
+const SITE_I = {
+  school: KIND.school[1], hospital: KIND.hospital[1],
+  station: '<circle cx="8" cy="8" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/>',
+  air: '<path d="M2 6h8.5a2 2 0 1 0-2-2M2 10h11a2 2 0 1 1-2 2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+};
+const inr = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
+function planCost() {
+  const k = +$("kInput").value, u = S.meta?.sensor_unit_cost_inr || 60000;
+  $("kCost").textContent = `${inr(k * u)} at about ${inr(u)} each`;
+}
+const CHART_TIP = { backgroundColor: "#fff", titleColor: INK, bodyColor: INK, borderColor: "#e6e6e1", borderWidth: 1, padding: 10, displayColors: false };
+function pchart(key, el, cfg) { if (S[key]) S[key].destroy(); S[key] = typeof Chart === "undefined" ? null : new Chart(el, cfg); }
+
+// before any plan: how far each square is from the nearest station, and how many the map is unsure about
+function planIntro() {
+  const d = S.grid.nearest_station_km, n = d.length, ev = S.frames.evid[S.meta.k0];
+  const low = ev.filter((v) => v < 0.25).length, far = Math.max(...d);
+  const bins = [[0, 1, "under 1"], [1, 2, "1–2"], [2, 3, "2–3"], [3, 5, "3–5"], [5, 99, "over 5"]];
+  const cnt = bins.map(([a, b]) => d.filter((v) => v >= a && v < b).length);
+  $("planIntro").innerHTML = `
+    <div class="tiles tiles--3">
+      <div class="tile"><b>${S.meta.n_stations}</b>stations measure the air</div>
+      <div class="tile warn"><b>${Math.round((low / n) * 100)}<small>%</small></b>of squares the map is unsure about (${low} of ${n})</div>
+      <div class="tile"><b>${fmt(far, 1)}<small> km</small></b>from the furthest square to a station</div>
+    </div>
+    <div class="sec__h" style="margin-top:16px"><h3>How far each square is from a station</h3><span>squares</span></div>
+    <div class="chartbox chartbox--xs"><canvas id="pDist" role="img" aria-label="Squares by distance to the nearest station: ${bins.map((b, i) => `${b[2]} km ${cnt[i]}`).join(", ")}"></canvas></div>
+    <p class="small muted" style="margin-top:6px">Squares more than 2 km from a station rely mostly on the regional forecast and roads. Those are the blind spots.</p>`;
+  pchart("pDistC", $("pDist"), { type: "bar",
+    data: { labels: bins.map((b) => b[2] + " km"), datasets: [{ data: cnt, borderRadius: 4, backgroundColor: bins.map((b) => (b[0] >= 2 ? "#e9a23b" : "#5aa77d")) }] },
+    options: { animation: REDUCED ? false : { duration: 600 }, maintainAspectRatio: false, plugins: { legend: { display: false },
+      tooltip: { ...CHART_TIP, callbacks: { label: (it) => `${it.raw} squares` } } },
+      scales: { x: { grid: { display: false } }, y: { grid: { color: "#efefeb" }, border: { display: false }, ticks: { maxTicksLimit: 4 } } } } });
+}
+
+function setPlanView(after) {
+  S.planAfter = after;
+  document.querySelectorAll("[data-planview]").forEach((b) => { const on = (b.dataset.planview === "after") === after; b.classList.toggle("is-on", on); b.setAttribute("aria-checked", on); });
+  render(true);
+}
+
+async function runPlan(ev) {
+  const btn = $("planBtn"), seq = (S.planSeq = (S.planSeq || 0) + 1), fromButton = !!ev?.type;
+  btn.disabled = true; btn.textContent = "Finding the best sites…";
   try {
     const body = { k: +$("kInput").value, vuln_emphasis: +$("vInput").value, pollution_emphasis: +$("pInput").value };
     const p = await api("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    S.planRatio = p.sd_ratio_after;
+    if (seq !== S.planSeq) return; // a newer request won
+    S.planRatio = p.sd_ratio_after; S.planAfter = true;
     clearMarkers();
     if (S.mapReady) {
-      const add = (s, cls, html, title, d) => {
+      const add = (s, cls, html, title, d, onClick) => {
         const el = document.createElement("div");
         el.className = cls; el.innerHTML = html; el.title = title; el.style.animationDelay = d + "ms";
+        if (onClick) { el.style.cursor = "pointer"; el.addEventListener("click", onClick); }
         S.planMarkers.push(new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([s.lon, s.lat]).addTo(S.map));
       };
-      p.sites.forEach((s, j) => add(s, "site-icon", `<span><b>${s.rank}</b></span>`, s.reason, 120 * j));
-      p.naive_sites.forEach((s, j) => add(s, "naive-icon", "<span>×</span>", "Naive pick: most polluted square", 120 * (p.sites.length + j)));
-      const b = new maplibregl.LngLatBounds();
-      p.sites.concat(p.naive_sites).forEach((s) => b.extend([s.lon, s.lat]));
-      const pad = camPad();
-      S.map.fitBounds(b, { padding: { top: pad.top + 40, bottom: pad.bottom + 30, left: pad.left + 30, right: pad.right + 30 }, maxZoom: 12,
-        pitch: S.view === "3d" ? PITCH_3D : 0, bearing: S.view === "3d" ? BEARING_3D : 0, duration: REDUCED ? 0 : 1400 });
+      p.sites.forEach((s, j) => add(s, "site-icon", `<span><b>${s.rank}</b></span>`, `Site ${s.rank}${s.place ? ", near " + s.place.name : ""}`, 120 * j, () => {
+        const card = $("site-" + s.rank); if (!card) return;
+        showTab("plan"); card.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "center" });
+        card.classList.remove("is-flash"); void card.offsetWidth; card.classList.add("is-flash");
+      }));
+      p.naive_sites.forEach((s, j) => add(s, "naive-icon", "<span>×</span>", "The simple choice: one of the most polluted squares", 120 * (p.sites.length + j)));
+      if (!S.planFramed) {
+        const b = new maplibregl.LngLatBounds();
+        p.sites.concat(p.naive_sites).forEach((s) => b.extend([s.lon, s.lat]));
+        const pad = camPad();
+        S.map.fitBounds(b, { padding: { top: pad.top + 40, bottom: pad.bottom + 30, left: pad.left + 30, right: pad.right + 30 }, maxZoom: 11.3,
+          pitch: S.view === "3d" ? PITCH_3D : 0, bearing: S.view === "3d" ? BEARING_3D : 0, duration: REDUCED ? 0 : 1400 });
+        S.planFramed = true; // later re-plans keep the camera where the user left it
+      }
     }
     setLayer("unc");
-    const better = p.naive_reduction_pct > 0 ? (p.ewu_reduction_pct / p.naive_reduction_pct).toFixed(1) + "×" : "Far";
+    const u = p.summary, K = p.K;
+    const better = p.naive_reduction_pct > 0 ? (p.ewu_reduction_pct / p.naive_reduction_pct).toFixed(1) + "×" : "far";
     const top = Math.max(p.ewu_reduction_pct, p.naive_reduction_pct, 1);
+    const fact = (i, txt) => `<li><svg viewBox="0 0 16 16" aria-hidden="true">${SITE_I[i]}</svg><span>${txt}</span></li>`;
     $("planOut").innerHTML = `
-      <div class="cmp" role="img" aria-label="Blind-spot risk removed: this plan ${p.ewu_reduction_pct}%, the most-polluted plan ${p.naive_reduction_pct}%">
-        <div class="cmp__row"><span>This plan</span><div class="cmp__bar"><i style="width:${(p.ewu_reduction_pct / top) * 100}%"></i></div><b>${p.ewu_reduction_pct}%</b></div>
-        <div class="cmp__row naive"><span>Most polluted (×)</span><div class="cmp__bar"><i style="width:${(p.naive_reduction_pct / top) * 100}%"></i></div><b>${p.naive_reduction_pct}%</b></div>
-      </div>
-      <div class="callout"><b>${better}</b> more blind-spot risk removed for the same ${p.K} sensors. Assumed cost ₹${p.cost_inr.toLocaleString("en-IN")}
-        (₹${p.unit_cost_assumption_inr.toLocaleString("en-IN")} a node, an editable assumption).</div>
-      <p class="muted small">The map now shows uncertainty <b>after</b> deployment. Clear the plan to compare.</p>
-      ${p.sites.map((s) => `<article class="card site">
-        <span class="site__n"><b>${s.rank}</b></span>
-        <div><div class="row"><b>Site ${s.rank}</b><span class="pill high">−${s.gain_pct}% risk</span></div>
-          <p>${esc(s.reason).replace(/ug\/m3/g, UNIT)}</p>
-          <div class="row" style="margin-top:8px"><span class="muted small">${esc(s.status)}</span>
-            <button class="ibtn" type="button" data-action="zoom" data-cell="${s.cell}" aria-label="Show site ${s.rank} on the map">${ICON.map}Map</button></div></div></article>`).join("")}
-      <button class="btn btn--ghost btn--sm" type="button" data-action="clearplan">Clear plan</button>
-      <p class="muted small" style="margin-top:12px">Method: ${esc(p.method)}.</p>`;
+      <section class="planres">
+        <p class="eyebrow">Your plan</p>
+        <p class="planres__h">${plural(K, "new sensor", "new sensors")} would remove <b>${p.ewu_reduction_pct}%</b> of the city’s blind-spot risk.</p>
+        <div class="tiles tiles--3">
+          <div class="tile win"><b>${u.low_evidence_before}<small> → </small>${u.low_evidence_after}</b>squares the map is unsure about</div>
+          <div class="tile"><b>${u.facilities_gaining_evidence.toLocaleString("en-IN")}</b>schools and health sites get a sensor nearby</div>
+          <div class="tile"><b>${inr(p.cost_inr)}</b>at about ${inr(p.unit_cost_assumption_inr)} a sensor</div>
+        </div>
+        <div class="ba"><span>The map shows the city</span>
+          <div class="seg" role="radiogroup" aria-label="Map before or after the new sensors">
+            <button class="seg__btn" type="button" role="radio" aria-checked="false" data-planview="before">Before</button>
+            <button class="seg__btn is-on" type="button" role="radio" aria-checked="true" data-planview="after">After</button>
+          </div></div>
+        <p class="muted small">Tall, dark columns are squares the map is unsure about. Switch between Before and After: they drop around the numbered pins.</p>
+      </section>
+      <section class="sec">
+        <div class="sec__h"><h3>Risk removed by number of sensors</h3><span>% of city risk</span></div>
+        <div class="chartbox chartbox--sm"><canvas id="pCurve" role="img" aria-label="Blind-spot risk removed with 1 to ${p.curve.plan.length} sensors: ${p.curve.plan.map((v, i) => `${i + 1}: ${v}%`).join(", ")}"></canvas></div>
+        <div class="chartlegend"><span><i style="background:${GREEN}"></i>This plan (${K} chosen)</span><span><i class="dash grey"></i>Most polluted squares</span></div>
+        <p class="small" style="margin-top:8px">The first sensor removes <b>${p.curve.plan[0]}%</b>${K > 1 ? `; sensor ${K} adds <b>${fmt(p.curve.plan[K - 1] - p.curve.plan[K - 2], 1)}%</b>` : ""}. Each extra sensor helps a little less, because it shares ground with the ones already placed.</p>
+      </section>
+      <section class="sec">
+        <div class="sec__h"><h3>How sure the map is, square by square</h3><span>squares</span></div>
+        <div class="chartbox chartbox--sm"><canvas id="pHist" role="img" aria-label="Squares by the width of their 90% range, before and after the new sensors"></canvas></div>
+        <div class="chartlegend"><span><i style="background:#c9ccc7"></i>Before</span><span><i style="background:${GREEN}"></i>After</span></div>
+        <p class="small" style="margin-top:8px">Each bar counts squares by how wide their 90% range is. Narrower is surer. After the sensors, squares move to the left.</p>
+      </section>
+      <section class="sec">
+        <div class="sec__h"><h3>Better than the simple choice</h3><span>same ${plural(K, "sensor", "sensors")}</span></div>
+        <div class="cmp" role="img" aria-label="Blind-spot risk removed: this plan ${p.ewu_reduction_pct}%, the most polluted squares ${p.naive_reduction_pct}%">
+          <div class="cmp__row"><span>This plan</span><div class="cmp__bar"><i style="width:${(p.ewu_reduction_pct / top) * 100}%"></i></div><b>${p.ewu_reduction_pct}%</b></div>
+          <div class="cmp__row naive"><span>Most polluted (×)</span><div class="cmp__bar"><i style="width:${(p.naive_reduction_pct / top) * 100}%"></i></div><b>${p.naive_reduction_pct}%</b></div>
+        </div>
+        <p class="small">The simple choice puts sensors on the ${K} most polluted squares (× on the map). ${u.mean_station_km_naive < u.mean_station_km_sites
+          ? `Those sit only <b>${u.mean_station_km_naive} km</b> from a station on average, so the map already knows them well. This plan’s sites are <b>${u.mean_station_km_sites} km</b> away, in real blind spots.`
+          : `This plan looks past pollution alone to where the map is least sure.`} It removes <b>${better}</b> as much risk.</p>
+      </section>
+      <section class="sec">
+        <div class="sec__h"><h3>The sites, best first</h3><span>tap a pin to jump here</span></div>
+        ${p.sites.map((s) => `<article class="card site" id="site-${s.rank}">
+          <span class="site__n"><b>${s.rank}</b></span>
+          <div>
+            <div class="row"><b>${s.place ? "Near " + esc(s.place.name) : "Site " + s.rank}</b><span class="pill high">−${s.gain_pct}% risk</span></div>
+            <div class="sitebar" role="img" aria-label="Share of this plan's risk removal: ${Math.round((s.gain_pct / p.ewu_reduction_pct) * 100)}%"><i style="width:${(s.gain_pct / Math.max(...p.sites.map((x) => x.gain_pct))) * 100}%"></i><span>${Math.round((s.gain_pct / p.ewu_reduction_pct) * 100)}% of this plan’s gain</span></div>
+            <ul class="sitefacts">
+              ${fact("school", `<b>${s.schools_1_5km}</b> schools within 1.5 km`)}
+              ${fact("hospital", `<b>${s.health_1_5km}</b> hospitals and clinics`)}
+              ${fact("station", `nearest station <b>${s.nearest_station_km} km</b> away`)}
+              ${fact("air", `forecast <b>${fmt(s.pm25_24h)}</b> ${UNIT} over 24 h`)}
+            </ul>
+            <div class="row" style="margin-top:8px"><span class="muted small">Needs a site visit: power, safety, siting rules</span>
+              <button class="ibtn" type="button" data-action="zoom" data-cell="${s.cell}" aria-label="Show site ${s.rank} on the map">${ICON.map}Map</button></div>
+          </div></article>`).join("")}
+      </section>
+      <details class="fine">
+        <summary>What “blind-spot risk” means</summary>
+        <p class="small">For each square: how unsure the map is (the width of its 90% range), multiplied by how much that square matters: more for schools and hospitals, and for dirtier air, as set above. Added up over the whole city, that is the blind-spot risk.</p>
+        <p class="small">A new sensor removes most of the risk in its own square and part of it around, further along the wind. The planner picks the site that removes the most, then repeats with that sensor in place.</p>
+        <p class="small muted">Method: ${esc(p.method)}.</p>
+      </details>
+      <button class="btn btn--ghost btn--sm" type="button" data-action="clearplan" style="margin-top:14px">Clear the plan</button>`;
     enter($("planOut"));
-    if (HAS_GSAP && !REDUCED) gsap.from("#planOut .cmp__bar i", { scaleX: 0, duration: 0.8, stagger: 0.12, ease: "power3.out" });
+    planCharts(p);
+    if (fromButton) $("tab-plan").scrollTo({ top: $("planOut").offsetTop - 12, behavior: REDUCED ? "auto" : "smooth" }); // show the result, not the form
+    if (HAS_GSAP && !REDUCED) gsap.from("#planOut .cmp__bar i, #planOut .sitebar i", { scaleX: 0, duration: 0.8, stagger: 0.08, ease: "power3.out" });
   } catch (e) {
     $("planOut").innerHTML = `<p class="muted">The planner didn’t run (${esc(e.message)}). Check that the server is running, then try again.</p>`;
-  } finally { btn.disabled = false; btn.textContent = "Plan sensor sites"; }
+  } finally { btn.disabled = false; btn.textContent = S.planRatio ? "Update the plan" : "Find the best sites"; }
+}
+
+function planCharts(p) {
+  const K = p.K, u = p.unit_cost_assumption_inr, anim = REDUCED ? false : { duration: 700 };
+  pchart("pCurveC", $("pCurve"), { data: { labels: p.curve.plan.map((_, i) => String(i + 1)), datasets: [
+      { type: "bar", data: p.curve.plan, borderRadius: 4, backgroundColor: p.curve.plan.map((_, i) => (i < K ? GREEN : "#cfe9da")), label: "This plan", order: 2 },
+      { type: "line", data: p.curve.naive, borderColor: "#9aa09b", borderDash: [4, 3], borderWidth: 1.5, pointRadius: 2, pointBackgroundColor: "#9aa09b", label: "Most polluted squares", order: 1 }] },
+    options: { animation: anim, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+      plugins: { legend: { display: false }, tooltip: { ...CHART_TIP, callbacks: {
+        title: (it) => `${plural(+it[0].label, "sensor", "sensors")} · ${inr(+it[0].label * u)}`,
+        label: (it) => `${it.dataset.label}: ${it.raw}% removed` } } },
+      scales: { x: { grid: { display: false }, title: { display: true, text: "sensors", color: MUTED, font: { size: 10.5 } } },
+                y: { beginAtZero: true, grid: { color: "#efefeb" }, border: { display: false }, ticks: { maxTicksLimit: 5, callback: (v) => v + "%" } } } } });
+  const k0 = S.meta.k0, sd = S.frames.sd[k0], pct = (x) => (Math.exp(1.645 * x) - 1) * 100;
+  const bRaw = sd.map(pct), aRaw = sd.map((x, i) => pct(x * p.sd_ratio_after[i]));
+  const sorted = [...bRaw].sort((a, b) => a - b), q = (f) => sorted[Math.floor(f * (sorted.length - 1))];
+  const lo = Math.floor(q(0.1)), hi = Math.ceil(q(0.95)), step = Math.max(1, Math.round((hi - lo) / 4));
+  const edges = [lo, lo + step, lo + 2 * step, lo + 3 * step];
+  const bins = [[-1, edges[0], `under ${edges[0]}%`], ...edges.slice(0, 3).map((e, i) => [e, edges[i + 1], `${e}–${edges[i + 1]}%`]), [edges[3], 1e9, `over ${edges[3]}%`]];
+  const count = (arr) => bins.map(([a, b]) => arr.filter((v) => v >= a && v < b).length);
+  const before = count(bRaw), after = count(aRaw);
+  pchart("pHistC", $("pHist"), { type: "bar",
+    data: { labels: bins.map((b) => "±" + b[2]), datasets: [
+      { data: before, backgroundColor: "#c9ccc7", borderRadius: 4, label: "Before" },
+      { data: after, backgroundColor: GREEN, borderRadius: 4, label: "After" }] },
+    options: { animation: anim, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+      plugins: { legend: { display: false }, tooltip: { ...CHART_TIP, callbacks: { label: (it) => `${it.dataset.label}: ${it.raw} squares` } } },
+      scales: { x: { grid: { display: false }, ticks: { font: { size: 10.5 } } }, y: { grid: { color: "#efefeb" }, border: { display: false }, ticks: { maxTicksLimit: 4 } } } } });
 }
 
 function clearMarkers() { S.planMarkers.forEach((m) => m.remove()); S.planMarkers = []; }
 function clearPlan() {
-  S.planRatio = null;
+  S.planRatio = null; S.planFramed = false;
+  ["pCurveC", "pHistC"].forEach((key) => { S[key]?.destroy(); S[key] = null; });
   clearMarkers();
   $("planOut").innerHTML = "";
+  $("planBtn").textContent = "Find the best sites";
   render();
   $("planBtn").focus();
 }
+
+// the planner's controls: a stepper, four presets, and the fine weights behind them; a plan on the map follows every change
+(function planControls() {
+  const k = $("kInput"), v = $("vInput"), pp = $("pInput");
+  let t = null;
+  const replan = () => { planCost(); if (!S.planRatio) return; clearTimeout(t); t = setTimeout(runPlan, 350); };
+  const fill = (el) => el.style.setProperty("--p", ((el.value - el.min) / (el.max - el.min)) * 100 + "%");
+  const show = () => { $("vVal").textContent = (+v.value).toFixed(1); $("pVal").textContent = (+pp.value).toFixed(1); fill(v); fill(pp); };
+  document.querySelectorAll(".stepper__b").forEach((b) => b.addEventListener("click", () => {
+    k.value = Math.max(+k.min, Math.min(+k.max, (+k.value || 3) + +b.dataset.step)); replan();
+  }));
+  k.addEventListener("change", () => { k.value = Math.max(+k.min, Math.min(+k.max, Math.round(+k.value) || 3)); replan(); });
+  document.querySelectorAll('input[name="preset"]').forEach((r) => r.addEventListener("change", () => {
+    v.value = r.dataset.v; pp.value = r.dataset.p; show(); replan();
+  }));
+  [v, pp].forEach((el) => el.addEventListener("input", () => {
+    show();
+    const m = [...document.querySelectorAll('input[name="preset"]')].find((r) => +r.dataset.v === +v.value && +r.dataset.p === +pp.value);
+    document.querySelectorAll('input[name="preset"]').forEach((r) => (r.checked = r === m));
+    replan();
+  }));
+  show(); planCost();
+})();
 
 /* ---------- Model card ---------- */
 async function loadModel() {
@@ -1099,7 +1264,9 @@ async function openGuide(step = 0) {
   const i = typeof step === "string" && isNaN(+step) ? Math.max(0, steps.findIndex((g) => g.id === step)) : +step;
   if (!S.guide) {
     togglePlay(false); if (S.demo) setDemo(false);
-    S.guidePrev = { layer: S.layer, k: S.k, view: S.view };
+    S.guidePrev = { layer: S.layer, k: S.k, view: S.view,
+      cam: S.mapReady ? { center: S.map.getCenter(), zoom: S.map.getZoom(), pitch: S.map.getPitch(), bearing: S.map.getBearing() } : null };
+    flyCity(); // the one camera move of the guide
     // start on the station with the busiest roads: its recipe shows every ingredient
     const busiest = S.sim.stations.reduce((b, x, j, a) => (x.road > a[b].road ? j : b), 0);
     S.guide = { i: 0, st: busiest, id: null };
@@ -1149,12 +1316,14 @@ function guideGo(i) {
   if (prev !== null) box.querySelector("#guideTitle").focus({ preventScroll: true });
 }
 
+// The camera moves once, when the guide opens, and then holds still: every step is read from the same
+// view of the whole city. A picked station that is off screen is panned into view, never zoomed.
 function guideCamera(g) {
-  if (!S.mapReady) return;
-  const st = S.sim.stations[S.guide.st];
-  if (g.id === "recipe" || g.id === "grade")
-    S.map.flyTo({ center: [st.lon, st.lat], zoom: 11.6, pitch: PITCH_3D, bearing: S.map.getBearing(), padding: camPad(), speed: 0.8, essential: true, ...(REDUCED ? { duration: 0 } : {}) });
-  else flyCity();
+  if (!S.mapReady || !["recipe", "grade"].includes(g.id)) return;
+  const st = S.sim.stations[S.guide.st], p = S.map.project([st.lon, st.lat]), pad = camPad(), c = S.map.getCanvas();
+  const w = c.clientWidth, h = c.clientHeight;
+  if (p.x < pad.left || p.x > w - pad.right || p.y < pad.top || p.y > h - pad.bottom)
+    S.map.easeTo({ center: [st.lon, st.lat], offset: camOffset(), duration: REDUCED ? 0 : 700 });
 }
 
 function guideStation(j) {
@@ -1205,7 +1374,17 @@ function endGuide(quiet) {
   document.querySelectorAll("[data-layer]").forEach((b) => { const on = b.dataset.layer === S.layer; b.classList.toggle("is-on", on); b.setAttribute("aria-checked", on); });
   S.k = p.k ?? S.meta.k0; $("slider").value = S.k;
   render(true);
-  if (!quiet) { showTab("cell"); flyCity(); $("modeBadge").focus({ preventScroll: true }); }
+  if (!quiet) { showTab("cell"); zoomBack(p.cam); $("modeBadge").focus({ preventScroll: true }); }
+}
+
+// After the guide, come back close enough to pick a square: to where the user was if they had zoomed
+// in before the guide, otherwise to the city centre at street-block zoom.
+function zoomBack(cam) {
+  if (!S.mapReady) return;
+  const { bbox } = S.meta, CLOSE = 12.3;
+  const o = cam && cam.zoom >= CLOSE - 0.2 ? { ...cam }
+    : { center: [(bbox[1] + bbox[3]) / 2, (bbox[0] + bbox[2]) / 2], zoom: CLOSE, pitch: S.view === "3d" ? PITCH_3D : 0, bearing: S.view === "3d" ? BEARING_3D : 0 };
+  S.map.flyTo({ ...o, offset: camOffset(), speed: 0.9, essential: true, ...(REDUCED ? { duration: 0 } : {}) });
 }
 
 function stationChart() {
@@ -1430,21 +1609,17 @@ $("speedBtn").addEventListener("click", () => {
   if (S.playing) togglePlay(true);
 });
 $("planBtn").addEventListener("click", runPlan);
-[["kInput", "kVal", 0], ["vInput", "vVal", 1], ["pInput", "pVal", 1]].forEach(([i, o, d]) => {
-  const el = $(i), fill = () => el.style.setProperty("--p", ((el.value - el.min) / (el.max - el.min)) * 100 + "%");
-  fill();
-  el.addEventListener("input", (e) => { $(o).textContent = (+e.target.value).toFixed(d); fill(); });
-});
 
 // One delegated handler for every button rendered into the panels
 $("panel").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-action]");
+  const b = e.target.closest("[data-action], [data-planview]");
   if (!b) return;
   const a = b.dataset.action;
   if (a === "zoom") selectCell(+b.dataset.cell, false, { fly: true, zoom: 13.6 });
   else if (a === "adv") copyAdv(b.dataset.id, b.dataset.lang);
   else if (a === "filter") loadAlerts(b.dataset.f);
   else if (a === "clearplan") clearPlan();
+  else if (b.dataset.planview) setPlanView(b.dataset.planview === "after");
   else if (a === "guide") openGuide(b.dataset.step || 0);
   else if (a === "gnext") guideGo(S.guide.i + 1);
   else if (a === "gback") guideGo(S.guide.i - 1);

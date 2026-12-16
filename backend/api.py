@@ -52,7 +52,7 @@ def meta():
         "bbox": C.BBOX, "cell_km": C.CELL_KM, "dlat": e.grid.dlat, "dlon": e.grid.dlon,
         "threshold": C.PM25_THRESHOLD, "issue_time": e.times[e.i0], "k0": e.k0,
         "times": e.time_labels(), "n_cells": e.grid.n, "n_stations": len(st["names"]),
-        "n_facilities": len(e.grid.fac_list),
+        "n_facilities": len(e.grid.fac_list), "sensor_unit_cost_inr": C.SENSOR_UNIT_COST_INR,
         "model": {"trend_b0": round(float(e.beta[0]), 3), "road_effect_b1": round(float(e.beta[1]), 3),
                   "residual_decay_tau_h": e.tau, "gp": e.gp.params(), "forecast_sd_source": e.sd_source},
         # wind at every map hour: [speed m/s, direction it blows FROM in degrees]
@@ -75,7 +75,7 @@ def grid():
 def frames():
     e = E()
     return {"med": _r(e.f_med), "lo": _r(e.f_lo), "hi": _r(e.f_hi), "sd": _r(e.f_sd, 3),
-            "evid": _r(e.f_evid, 2)}
+            "evid": _r(e.f_evid, 3)}
 
 
 @app.get("/api/stations")

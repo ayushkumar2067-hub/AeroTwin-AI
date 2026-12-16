@@ -133,23 +133,47 @@
     <div class="tabbody" id="tab-plan" role="tabpanel" aria-labelledby="t-plan" hidden>
       <p class="eyebrow">Sensor planner</p>
       <h2>Where should the next sensors go?</h2>
-      <p class="lead">Sites are ranked by how much <b>exposure-weighted uncertainty</b> each removes:
-        squares with schools, hospitals and high forecast pollution count more.</p>
-      <div class="sliders">
-        <div class="field">
-          <label for="kInput">Sensors to deploy</label><output id="kVal" for="kInput">3</output>
-          <input id="kInput" type="range" min="1" max="8" value="3">
-        </div>
-        <div class="field">
-          <label for="vInput">Weight on schools and hospitals</label><output id="vVal" for="vInput">1.0</output>
-          <input id="vInput" type="range" min="0" max="5" step="0.5" value="1">
-        </div>
-        <div class="field">
-          <label for="pInput">Weight on pollution level</label><output id="pVal" for="pInput">1.0</output>
-          <input id="pInput" type="range" min="0" max="3" step="0.5" value="1">
+      <p class="lead">Only 13 stations measure the air. Everywhere else the map is an informed guess. A few new sensors in the right places make it much surer, where it matters most.</p>
+      <div id="planIntro"></div>
+
+      <ol class="how3" aria-label="How the planner picks sites">
+        <li><span class="how3__n">1</span><div><b>Find the blind spots</b><span>Squares far from any station, where the map is least sure.</span></div></li>
+        <li><span class="how3__n">2</span><div><b>Weigh who is there</b><span>Squares with schools, hospitals and dirtier air count for more.</span></div></li>
+        <li><span class="how3__n">3</span><div><b>Pick, then repeat</b><span>Take the spot that clears the most, then the next, at least 2 km apart.</span></div></li>
+      </ol>
+
+      <div class="pfield">
+        <div class="pfield__h"><label for="kInput">How many sensors?</label><span class="muted small" id="kCost"></span></div>
+        <div class="stepper">
+          <button class="stepper__b" type="button" data-step="-1" aria-label="One sensor fewer">−</button>
+          <input id="kInput" type="number" min="1" max="8" value="3" inputmode="numeric" aria-describedby="kCost">
+          <button class="stepper__b" type="button" data-step="1" aria-label="One sensor more">+</button>
         </div>
       </div>
-      <button id="planBtn" class="btn btn--wide" type="button">Plan sensor sites</button>
+
+      <fieldset class="pfield presets">
+        <legend>What matters most?</legend>
+        <label class="preset"><input type="radio" name="preset" value="balanced" data-v="1" data-p="1" checked><span><b>Balanced</b><small>People and pollution both count</small></span></label>
+        <label class="preset"><input type="radio" name="preset" value="people" data-v="4" data-p="0.5"><span><b>Children and patients</b><small>Near schools and hospitals first</small></span></label>
+        <label class="preset"><input type="radio" name="preset" value="dirty" data-v="0" data-p="3"><span><b>Dirtiest air</b><small>Where the forecast is worst</small></span></label>
+        <label class="preset"><input type="radio" name="preset" value="gaps" data-v="0" data-p="0"><span><b>Biggest gaps</b><small>Wherever the map is least sure</small></span></label>
+      </fieldset>
+
+      <details class="fine">
+        <summary>Fine-tune the weights</summary>
+        <div class="sliders">
+          <div class="field">
+            <label for="vInput">Weight on schools and hospitals</label><output id="vVal" for="vInput">1.0</output>
+            <input id="vInput" type="range" min="0" max="5" step="0.5" value="1">
+          </div>
+          <div class="field">
+            <label for="pInput">Weight on pollution level</label><output id="pVal" for="pInput">1.0</output>
+            <input id="pInput" type="range" min="0" max="3" step="0.5" value="1">
+          </div>
+        </div>
+      </details>
+
+      <button id="planBtn" class="btn btn--wide" type="button">Find the best sites</button>
       <div id="planOut" aria-live="polite"></div>
     </div>
 
