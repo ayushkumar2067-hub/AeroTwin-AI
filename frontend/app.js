@@ -1,5 +1,5 @@
 /* AeroTwin AI live map: vanilla JS + MapLibre GL (3D) + GSAP + Chart.js */
-const S = { layer: "pm", view: "3d", base: "map", k: 0, cell: null, planRatio: null, planMarkers: [], chart: null, playing: null, speed: 1,
+const S = { layer: "pm", view: "3d", base: "sat", k: 0, cell: null, planRatio: null, planMarkers: [], chart: null, playing: null, speed: 1,
             grow: 0, v3: 1, lift: 0, H: null, T: null, mapReady: false, demo: false, scene: null, sim: null, guide: null };
 const $ = (id) => document.getElementById(id);
 const api = (p, opt) => fetch(p, opt).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
@@ -113,20 +113,20 @@ function toast(msg) {
   clearTimeout(S.toastT); S.toastT = setTimeout(() => (t.hidden = true), 1800);
 }
 
-/* ---------- URL state: ?cell=…&k=…&base=sat and #tab ---------- */
+/* ---------- URL state: ?cell=…&k=…&base=map and #tab (satellite is the default) ---------- */
 const TABS = ["cell", "alerts", "plan", "hot", "model"];
 const PANES = [...TABS, "sim"]; // "sim" is the simulation guide: a pane with no tab of its own
 function readUrl() {
   const q = new URLSearchParams(location.search);
   const tab = location.hash.slice(1);
   return { cell: q.has("cell") ? +q.get("cell") : null, k: q.has("k") ? +q.get("k") : null,
-           base: q.get("base") === "sat" ? "sat" : "map", tab: PANES.includes(tab) ? tab : null };
+           base: q.get("base") === "map" ? "map" : "sat", tab: PANES.includes(tab) ? tab : null };
 }
 function writeUrl() {
   const q = new URLSearchParams();
   if (S.cell != null) q.set("cell", S.cell);
   if (S.k !== S.meta.k0) q.set("k", S.k);
-  if (S.base === "sat") q.set("base", "sat");
+  if (S.base === "map") q.set("base", "map");
   const tab = S.guide ? "sim" : document.querySelector('.tab[aria-selected="true"]')?.dataset.tab || "cell";
   const url = (q.toString() ? "?" + q : location.pathname) + (tab !== "cell" ? "#" + tab : "");
   history.replaceState(null, "", url);
