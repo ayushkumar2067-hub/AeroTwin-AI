@@ -5,3 +5,8 @@ data/raw/
 .pytest_cache/
 frontend/.taste-skill/
 frontend/shots/
+
+# hairline look sheets
+frontend/hairline/*-look.png
+frontend/hairline/*-blind.png
+frontend/hairline/*-motion.png

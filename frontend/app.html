@@ -10,9 +10,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://unpkg.com" crossorigin>
-  <link rel="preconnect" href="https://tile.openstreetmap.org">
+  <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Reddit+Sans:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css">
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -39,12 +39,17 @@
 
 <main class="layout">
   <section class="mapwrap" aria-label="Map">
-    <div id="map" tabindex="0" aria-label="PM2.5 map of Bengaluru. With a square selected, arrow keys move between squares."></div>
+    <div id="map" tabindex="0" aria-label="3D PM2.5 map of Bengaluru: each 1 km square rises with its PM2.5. With a square selected, arrow keys move between squares; plus and minus zoom."></div>
+    <div id="mapLoad" class="maploader" aria-hidden="true"><div class="hl hl--load" data-hl-host="airshed" data-hl-play></div>Building the 3D city</div>
     <div id="legend" class="legend"></div>
     <div class="mapbar">
       <div class="seg" role="radiogroup" aria-label="Map layer">
         <button class="seg__btn is-on" type="button" role="radio" aria-checked="true" data-layer="pm">PM2.5</button>
         <button class="seg__btn" type="button" role="radio" aria-checked="false" data-layer="unc">Uncertainty</button>
+      </div>
+      <div class="seg" role="radiogroup" aria-label="Map view">
+        <button class="seg__btn is-on" type="button" role="radio" aria-checked="true" data-view="3d">3D</button>
+        <button class="seg__btn" type="button" role="radio" aria-checked="false" data-view="2d">Flat</button>
       </div>
       <button id="playBtn" class="btn btn--icon" type="button" aria-label="Play timeline" aria-pressed="false">
         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path class="i-play" d="M4.5 2.8v10.4L13 8z" fill="currentColor"/><path class="i-pause" d="M4 3h3v10H4zM9 3h3v10H9z" fill="currentColor"/></svg>
@@ -58,6 +63,7 @@
 
   <aside class="panel" id="panel" tabindex="-1" aria-label="Details">
     <div class="tabs" role="tablist" aria-label="Panels">
+      <span class="tabs__ink" aria-hidden="true"></span>
       <button class="tab" type="button" role="tab" id="t-cell" aria-controls="tab-cell" data-tab="cell">Location</button>
       <button class="tab" type="button" role="tab" id="t-alerts" aria-controls="tab-alerts" data-tab="alerts">Warnings</button>
       <button class="tab" type="button" role="tab" id="t-plan" aria-controls="tab-plan" data-tab="plan">Sensor planner</button>
@@ -67,6 +73,7 @@
 
     <div class="tabbody" id="tab-cell" role="tabpanel" aria-labelledby="t-cell">
       <div id="cellEmpty" class="empty">
+        <div class="hl hl--empty" data-hl-host="airshed" data-hl-label="A field of 1 km squares standing as tall as their PM2.5, waiting for one to be picked"></div>
         <h2>Pick a square on the map</h2>
         <p>Each square shows the estimate, its 90% range, what drives it and 72 hours of timeline: 24 estimated, 48 forecast.
            Faded squares have little station evidence nearby.</p>
@@ -103,8 +110,12 @@
   </aside>
 </main>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin></script>
+<script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js" crossorigin></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.1/dist/gsap.min.js" crossorigin></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" crossorigin></script>
+<script src="hairline/kernel.js"></script>
+<script src="hairline/host.js"></script>
+<script src="hairline/airshed.js" defer></script>
 <script src="app.js"></script>
 </body>
 </html>

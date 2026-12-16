@@ -88,12 +88,40 @@
   .alert__adv { background: var(--u-bg-2, #f6f6f6); border-radius: 8px; padding: 10px 12px; line-height: 1.5; }
   .alert__adv[lang="kn"] { font-size: 13.5px; line-height: 1.65; }
   .alert__acts { display: flex; gap: 8px; }
-  #method .panel { --p-h: 300px; }
+  /* #method: a sideways reel (scrolltide reel pattern). The section is 440svh tall, its child sticks
+     to the screen, and vertical scroll slides the five steps sideways past a focus line. */
+  main > #method.reel-stage { --h: 4.4; padding: 0; }
+  .reel-pin { position: sticky; top: 0; height: 100svh; overflow: hidden; display: flex; flex-direction: column;
+    justify-content: center; gap: clamp(24px, 4vh, 44px); padding-top: var(--nav); }
+  .reel-head { display: flex !important; flex-direction: row !important; align-items: end; justify-content: space-between; gap: 24px; height: auto !important; }
+  .reel-head h2 { max-width: 720px; }
+  .reel-count { flex: none; margin: 0; font-variant-numeric: tabular-nums; color: var(--muted); display: flex; align-items: center; gap: 10px; }
+  .reel-now { color: var(--ink); font-weight: 600; }
+  .reel-bar { position: relative; width: 120px; height: 2px; border-radius: 2px; background: color-mix(in oklab, var(--ink) 14%, transparent); overflow: hidden; }
+  .reel-bar > span { position: absolute; inset: 0; background: var(--ink); transform-origin: left; transform: scaleX(0); }
+  .reel-track { list-style: none; margin: 0; display: flex; gap: var(--card-gap); width: max-content; will-change: transform;
+    padding: 0 calc((100vw - min(100vw - 2 * var(--gut), var(--container))) / 2); }
+  .reel-card { flex: none; width: min(560px, 42vw); transform-origin: 50% 100%; }
+  .reel-card > .card { height: 100%; }
+  #method .panel { --p-h: clamp(220px, 34vh, 300px); }
   #method .dg { position: absolute; inset: 0; }
+  .reel-photo { overflow: hidden; }
+  .reel-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scale(1.12); will-change: transform; }
+  @media (max-width: 767px) {
+    main > #method.reel-stage { --hm: 1; height: auto; padding: var(--padt) 0 var(--padb); }
+    .reel-pin { position: static; height: auto; overflow: visible; padding-top: 0; }
+    .reel-head { flex-direction: column !important; align-items: start; }
+    .reel-track { width: auto; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; transform: none !important; padding-bottom: 8px; }
+    .reel-card { width: 84vw; scroll-snap-align: center; opacity: 1 !important; transform: none !important; }
+    #method .panel { --p-h: 196px; }
+  }
+  /* Lenis smooth scrolling */
+  html.lenis, html.lenis body { height: auto; }
+  .lenis.lenis-smooth { scroll-behavior: auto !important; }
+  .lenis.lenis-stopped { overflow: hidden; }
   #gap { --accent: #0b7a4b; }
   @media (min-width: 1024px) { #planner .frame--split { aspect-ratio: 1 / 1; } }
   @media (max-width: 359px) { .nav:not(.is-open) .nav__bar .nav__actions { display: none; } }
-  @media (max-width: 639px) { #method .panel { --p-h: 178px; } }
 </style>
 </head>
 <body>
@@ -131,7 +159,7 @@
         <div class="btn-row"><a class="btn btn--primary" href="app.html">See the live map<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a><a class="btn btn--secondary" href="#method">Read how it works</a></div>
       </div>
       <div class="hero__media span-6 start-7">
-        <img src="img/live-map.webp" srcset="img/live-map-sm.webp 700w, img/live-map.webp 1400w" sizes="(max-width: 1023px) calc(100vw - 48px), 628px" alt="The AeroTwin AI live map: Bengaluru's 1 km PM2.5 grid for Friday 00:30, beside one square's 72-hour forecast and its 45 schools and clinics" style="--ly-pos: 0% 0%" width="1400" height="1596" fetchpriority="high" data-source="client" data-subject="the product's own map screen">
+        <img src="img/live-map.webp" srcset="img/live-map-sm.webp 700w, img/live-map.webp 1400w" sizes="(max-width: 1023px) calc(100vw - 48px), 628px" alt="The AeroTwin AI live map in 3D: Bengaluru's 1 km squares raised by forecast PM2.5 for Friday 06:30, beside one square's 72-hour forecast and its 45 schools and clinics" style="--ly-pos: 0% 0%" width="1400" height="1596" fetchpriority="high" data-source="client" data-subject="the product's own map screen">
         <div class="ly-float">
           <div class="ly-float__row"><span class="ly-live">Warning</span><span>Fri 06:30</span></div>
           <div class="ly-float__title">Heart lung clinic and 44 more sites, peak 120 µg/m³</div>
@@ -206,21 +234,24 @@
     </div>
   </section>
 
-  <section class="section g2" id="method" aria-labelledby="method-h">
-    <div class="wrap">
-      <div class="group">
-        <div class="section-head">
-          <h2 id="method-h">How AeroTwin AI builds each square. <span class="muted">Four steps, all on open data.</span></h2>
-        </div>
-        <div class="grid">
-          <article class="card card--row card--open span-6">
+  <section class="section reel-stage" id="method" aria-labelledby="method-h">
+    <div class="reel-pin">
+      <div class="wrap reel-head">
+        <h2 id="method-h">How AeroTwin AI builds each square. <span class="muted">Five steps, all on open data.</span></h2>
+        <p class="reel-count" aria-hidden="true"><span class="reel-now">01</span> / 05 <span class="reel-bar"><span></span></span></p>
+      </div>
+      <ol class="reel-track">
+        <li class="reel-card" aria-label="Step 1 of 5">
+          <article class="card card--row card--open">
             <h3>Corrects CAMS with station readings</h3>
             <p>The regional CAMS forecast, about 45 km across, is pulled toward 13 CPCB stations and local road density.</p>
             <div class="panel" data-ui-loop>
               <div class="dg" data-diagram='{"layout":"bowtie","alt":"CAMS forecasts, CPCB stations and OpenStreetMap roads go into the AeroTwin model, which makes the 1 km map, the warnings and the sensor plan.","sources":[{"label":"CAMS","icon":"ui:cloud","sub":"45 km grid"},{"label":"CPCB stations","icon":"ui:radio-tower","sub":"13 sites"},{"label":"OpenStreetMap","icon":"ui:map","sub":"Roads, schools"}],"core":{"label":"AeroTwin model","icon":"ui:layers"},"targets":[{"label":"1 km map","icon":"ui:grid-3x3","sub":"702 squares"},{"label":"Warnings","icon":"ui:bell-ring","sub":"48 h ahead"},{"label":"Sensor plan","icon":"ui:map-pin","sub":"Next sites"}]}'></div>
             </div>
           </article>
-          <article class="card card--row card--open span-6">
+        </li>
+        <li class="reel-card" aria-label="Step 2 of 5">
+          <article class="card card--row card--open">
             <h3>Marks the squares it is unsure about</h3>
             <p>A wind-aware Gaussian process gives every square a 90% range; squares far from any station fade on the map.</p>
             <div class="panel">
@@ -248,10 +279,9 @@
               </div></div>
             </div>
           </article>
-        </div>
-      </div>
-      <div class="grid">
-        <article class="card card--row card--open span-6">
+        </li>
+        <li class="reel-card" aria-label="Step 3 of 5">
+          <article class="card card--row card--open">
           <h3>Forecasts 48 hours ahead</h3>
           <p>Local corrections fade over a fitted 15 hours, and each range widens with lead time, as a backtest measured.</p>
           <div class="panel">
@@ -266,7 +296,9 @@
             </div></div>
           </div>
         </article>
-        <article class="card card--row card--open span-6">
+        </li>
+        <li class="reel-card" aria-label="Step 4 of 5">
+          <article class="card card--row card--open">
           <h3>Tests the map against hidden stations</h3>
           <p>Each station is left out in turn and predicted from the rest, then compared with two simpler methods.</p>
           <div class="panel">
@@ -288,7 +320,15 @@
             </div></div>
           </div>
         </article>
-      </div>
+        </li>
+        <li class="reel-card" aria-label="Step 5 of 5">
+          <article class="card card--row card--open">
+            <h3>Raises the city in 3D, hour by hour</h3>
+            <p>Each 1 km square stands as tall as its PM2.5, so a morning episode reads as a skyline you can scrub through 72 hours.</p>
+            <div class="panel reel-photo"><img src="img/city-3d.webp" srcset="img/city-3d-sm.webp 800w, img/city-3d.webp 1600w" sizes="(max-width: 767px) 84vw, 560px" alt="The live map in 3D: Bengaluru's 702 squares raised by forecast PM2.5 on Friday at 06:30, the stations shown as white rings" width="1600" height="1000" loading="lazy" decoding="async"></div>
+          </article>
+        </li>
+      </ol>
     </div>
   </section>
 
@@ -393,6 +433,83 @@
   </div>
 </footer>
 
+<script src="https://unpkg.com/lenis@1.3.30/dist/lenis.min.js"></script>
+<script>
+/* One scroll loop for the page (scrolltide engine pattern): Lenis advances, then the reel reads its
+   own progress and writes styles straight onto its elements. Reduced motion keeps the mapping, drops
+   the smoothing and the picture drift. */
+(() => {
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const lenis = !reduced && window.Lenis ? new Lenis({ lerp: 0.09, smoothWheel: true, wheelMultiplier: 0.9 }) : null;
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const range = (v, a, b) => clamp((v - a) / (b - a));
+
+  // in-page links glide through Lenis instead of jumping
+  if (lenis) document.addEventListener("click", (e) => {
+    const a = e.target.closest('a[href^="#"]');
+    if (!a || a.getAttribute("href").length < 2) return;
+    const t = document.querySelector(a.getAttribute("href"));
+    if (!t) return;
+    e.preventDefault();
+    lenis.scrollTo(t, { duration: 1.4 });
+    history.replaceState(null, "", a.getAttribute("href"));
+  });
+
+  const stage = document.querySelector("#method");
+  const track = stage.querySelector(".reel-track");
+  const cards = [...stage.querySelectorAll(".reel-card")];
+  const imgs = [...stage.querySelectorAll(".reel-photo img")];
+  const bar = stage.querySelector(".reel-bar > span");
+  const now = stage.querySelector(".reel-now");
+  const wide = matchMedia("(min-width: 768px)");
+  let last = -1, current = -1;
+
+  function drive() {
+    if (!wide.matches) return;
+    const r = stage.getBoundingClientRect(), vh = innerHeight, vw = innerWidth;
+    if (r.bottom < 0 || r.top > vh) return;
+    const p = clamp(-r.top / Math.max(1, r.height - vh));
+    if (Math.abs(p - last) < 0.00005) return;
+    last = p;
+    // 0.00–0.06  hold the first card at the edge while the section settles
+    // 0.06–0.94  slide the row; the card on the focus line is sharp and full size
+    // 0.94–1.00  hold the last card before the section lets go
+    const k = range(p, 0.06, 0.94);
+    const travel = Math.max(0, track.scrollWidth - vw);
+    track.style.transform = `translate3d(${-k * travel}px,0,0)`;
+    // the focus line travels with the row, from the first card's centre to the last one's
+    const rects = cards.map((c) => c.getBoundingClientRect()); // read everything, then write
+    const fx = vw * (0.25 + 0.5 * k);
+    let best = Infinity, near = 0;
+    rects.forEach((b, i) => {
+      const off = (b.left + b.width / 2 - fx) / vw;
+      const a = clamp(Math.abs(off) * 1.5);
+      cards[i].style.opacity = String(1 - a * 0.5);
+      cards[i].style.transform = `scale(${1 - a * 0.06})`;
+      if (Math.abs(off) < best) { best = Math.abs(off); near = i; }
+    });
+    if (!reduced) imgs.forEach((im) => {
+      const b = im.parentElement.getBoundingClientRect();
+      im.style.transform = `translate3d(${((b.left + b.width / 2 - fx) / vw) * -50}px,0,0) scale(1.12)`;
+    });
+    bar.style.transform = `scaleX(${k})`;
+    if (near !== current) { current = near; now.textContent = String(near + 1).padStart(2, "0"); }
+  }
+  wide.addEventListener("change", () => { last = -1; if (!wide.matches) { track.style.transform = ""; cards.forEach((c) => (c.style.opacity = c.style.transform = "")); } });
+  addEventListener("resize", () => (last = -1));
+  // on a phone the row is swiped, not driven: the counter and bar follow the swipe
+  track.addEventListener("scroll", () => {
+    if (wide.matches) return;
+    const k = track.scrollLeft / Math.max(1, track.scrollWidth - track.clientWidth);
+    bar.style.transform = `scaleX(${k})`;
+    const n = Math.round(k * (cards.length - 1));
+    if (n !== current) { current = n; now.textContent = String(n + 1).padStart(2, "0"); }
+  }, { passive: true });
+
+  const loop = (t) => { lenis?.raf(t); drive(); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+})();
+</script>
 <script type="module" src="assets/system.js"></script>
 <script type="module" src="assets/motion/motion.js"></script>
 <script type="module" src="assets/layout/layout.js"></script>
