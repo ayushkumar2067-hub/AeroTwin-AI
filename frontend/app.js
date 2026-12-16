@@ -190,7 +190,10 @@ function mapFailed(msg) {
 // keep the city clear of the floating cards, the dock and the panel
 function camPad() {
   const dock = document.querySelector(".dock").offsetHeight || 96;
-  if (PHONE()) return { top: 110, bottom: dock + 172, left: 16, right: 16 };
+  if (PHONE()) { // the search and the city card cover the top of a phone's map
+    const tl = document.querySelector(".float--tl").getBoundingClientRect().bottom - $("map").getBoundingClientRect().top;
+    return { top: Math.max(110, Math.round(tl) + 8), bottom: dock + 172, left: 16, right: 16 };
+  }
   const left = document.querySelector(".float--tl").offsetWidth + 24;
   return { top: 56, bottom: dock + 28, left: Math.min(left, innerWidth * 0.22), right: $("panel").offsetWidth + 28 };
 }
@@ -456,6 +459,25 @@ function liftMarkers() {
   }
   const sp = S.sitePop;
   if (sp?.pop.isOpen()) { const o = sp.mk.getOffset(); sp.pop.setOffset([o.x, o.y - 38]); }
+  tuckTags();
+}
+
+// the guide shows each station's reading in a tag above its ring; where two tags would lie on each
+// other, the one nearer the camera stays (the picked station always does) and the other is tucked away
+function tuckTags() {
+  if (!S.stnMarkers || !document.body.classList.contains("show-stn")) return;
+  const tags = S.stnMarkers.map((m) => {
+    const el = m.getElement(), p = S.map.project(m.getLngLat()), o = m.getOffset(), pick = el.classList.contains("is-pick");
+    const w = el.firstChild.textContent.length * 6.7 + 14 + (el.classList.contains("is-hidden") ? 48 : 0), r = pick ? 10 : 7;
+    const x = p.x + o.x, y = p.y + o.y - r - 6;
+    return { el, pick, box: [x - w / 2, y - 18, x + w / 2, y] };
+  }).sort((a, b) => (b.pick - a.pick) || (b.box[3] - a.box[3]));
+  const kept = [];
+  for (const t of tags) {
+    const hit = kept.some((k) => t.box[0] < k[2] + 2 && t.box[2] > k[0] - 2 && t.box[1] < k[3] + 2 && t.box[3] > k[1] - 2);
+    if (!hit) kept.push(t.box);
+    if (t.el.classList.contains("is-tuck") !== hit) t.el.classList.toggle("is-tuck", hit);
+  }
 }
 
 // heights glide from the last hour to the next; colours switch at once
@@ -625,8 +647,8 @@ function cityCard() {
   const r = episodeRange(), ep = S.alertsData?.episode;
   let msg = "";
   if (r && ep) {
-    const win = `${dayOf(ep.start)} ${hm(ep.start)}–${hm(ep.end)}`;
-    if (k < r[0]) msg = `Episode in <b>${r[0] - k} h</b> · ${win}`;
+    const win = `<span style="white-space:nowrap">${dayOf(ep.start)} ${hm(ep.start)}–${hm(ep.end)}</span>`;
+    if (k < r[0]) msg = `Episode in <b>${r[0] - k}</b> h · ${win}`;
     else if (k <= r[1]) msg = `Episode under way, until <b>${hm(ep.end)}</b>`;
     else msg = `Episode cleared at <b>${hm(ep.end)}</b>`;
     msg = `<div class="cc__ep"><i></i><span>${msg}</span></div>`;
@@ -917,7 +939,7 @@ async function loadHotspots() {
       ${spark(x.cell, b[2])}
       <div class="hot__bar"><i style="width:${(x.pm25 / max) * 100}%;background:${b[2]}"></i></div>
       <p class="hot__where">${ICON.map}${esc(x.where || S.grid.names?.[x.cell] || "")}</p>
-      <p class="hot__more">90% ${fmt(x.lo)}–${fmt(x.hi)} · road share ${fmt(x.drivers.road_proximity, 1)} · ${plural(x.facilities, "sensitive site", "sensitive sites")} · station ${x.nearest_station_km} km</p>
+      <p class="hot__more">90% range ${fmt(x.lo)}–${fmt(x.hi)} · road proximity ${x.drivers.road_proximity < 0 ? "−" : "+"}${fmt(Math.abs(x.drivers.road_proximity), 1)} · ${plural(x.facilities, "sensitive site", "sensitive sites")} · nearest station ${x.nearest_station_km} km</p>
       <div class="hot__act"><span>${esc(x.suggested_action)}</span>
         <button class="ibtn" type="button" data-action="zoom" data-cell="${x.cell}" aria-label="Show hotspot ${i + 1} on the map">${ICON.map}Map</button></div></article>`; }).join("")
       : '<p class="empty">No hotspots in this run.</p>'}`;
@@ -1482,6 +1504,7 @@ function markStations() {
     el.classList.toggle("is-hidden", !!S.guide && S.guide.id === "grade" && j === S.guide.st);
   });
   document.body.classList.toggle("show-stn", !!S.guide && ["stations", "recipe", "grade"].includes(S.guide.id));
+  tuckTags();
 }
 
 function guidePlay() {
