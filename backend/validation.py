@@ -20,7 +20,7 @@ def loso(E):
     for s in range(S):
         beta, delta = E.fit_trend(E.i0, exclude=s)
         res = E.residuals(beta, delta)
-        errs = []
+        errs, trace = [], []
         for t in hours:
             o = st["obs"][s, t]
             if np.isnan(o):
@@ -39,8 +39,13 @@ def loso(E):
             rec["idw"].append(p_idw - o)
             covered.append(mu - z * sd <= np.log(o) <= mu + z * sd)
             errs.append(abs(pred - o))
+            trace.append([int(t - E.i0), round(float(o), 1), round(float(pred), 1),
+                          round(float(np.exp(mu - z * sd)), 1), round(float(np.exp(mu + z * sd)), 1),
+                          round(float(p_idw), 1), round(float(E.cams_st[s, t]), 1)])
         per_station.append({"station": st["names"][s], "mae": round(float(np.mean(errs)), 2) if errs else None,
-                            "n": len(errs)})
+                            "n": len(errs),
+                            # [hour offset, true reading, AeroTwin, 90% low, 90% high, distance-weighting, raw CAMS]
+                            "trace": trace})
 
     def stats(e):
         e = np.array(e)

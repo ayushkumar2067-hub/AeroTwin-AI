@@ -118,6 +118,51 @@ class TestPipeline(unittest.TestCase):
             self.assertGreater(x["lead_h"], 0)
             self.assertTrue(x["advisory"]["en"] and x["advisory"]["kn"])
 
+    def test_simulation_recipe_adds_up(self):
+        from backend.stations import recipe
+        E = self.E
+        if E.st["mode"] != "simulated":
+            self.skipTest("real station data")
+        for s in range(len(E.st["names"])):
+            t = max(t for t in range(E.i0 + 1) if not np.isnan(E.st["obs"][s, t]))
+            steps, total = recipe(E.st["sim"], s, t)
+            self.assertAlmostEqual(sum(x["ug"] for x in steps), total, delta=0.05)
+            self.assertAlmostEqual(total, E.st["obs"][s, t], delta=0.06)  # the reading is rounded to 0.1
+
+    def test_loso_trace_matches_mae(self):
+        v = validation.loso(self.E)
+        for p in v["per_station"]:
+            if p["n"]:
+                mae = np.mean([abs(r[2] - r[1]) for r in p["trace"]])
+                self.assertAlmostEqual(mae, p["mae"], delta=0.1)
+                self.assertTrue(all(r[3] <= r[2] <= r[4] for r in p["trace"]))
+
+
+class TestApi(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from backend import api
+        api.rebuild(refresh=False)
+        cls.api = api
+
+    def test_search_finds_a_station(self):
+        hits = self.api.search("silk")
+        self.assertTrue(hits and hits[0]["kind"] == "station" and hits[0]["name"] == "Silk Board")
+        self.assertEqual(self.api.search("a"), [])
+
+    def test_simulation_payload(self):
+        s = self.api.simulation()
+        self.assertEqual(len(s["stations"]), 13)
+        self.assertEqual(len(s["cams_now"]), self.api.E().grid.n)
+        if s["mode"] == "simulated":
+            self.assertIn("road_effect_b1", s["truth"])
+            self.assertNotIn("seed", s["truth"])
+
+    def test_cell_24h_index_follows_the_hour(self):
+        e = self.api.E()
+        c = self.api.cell(300, k=e.k0)
+        self.assertAlmostEqual(c["pm25_24h"], float(e.f_med[e.k0 - 23:e.k0 + 1, 300].mean()), delta=0.06)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 /* AeroTwin AI live map: vanilla JS + MapLibre GL (3D) + GSAP + Chart.js */
 const S = { layer: "pm", view: "3d", base: "map", k: 0, cell: null, planRatio: null, planMarkers: [], chart: null, playing: null, speed: 1,
-            grow: 0, v3: 1, lift: 0, H: null, T: null, mapReady: false, demo: false };
+            grow: 0, v3: 1, lift: 0, H: null, T: null, mapReady: false, demo: false, scene: null, sim: null, guide: null };
 const $ = (id) => document.getElementById(id);
 const api = (p, opt) => fetch(p, opt).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
 const fmt = (v, d = 0) => (v == null || Number.isNaN(+v) ? "–" : Number(v).toFixed(d));
@@ -21,6 +21,12 @@ const SKEL = '<div class="skel" aria-hidden="true"><i class="lg"></i><i></i><i s
 const AQI_BANDS = [[30, "Good", "#1e9e57"], [60, "Satisfactory", "#7fb93a"], [90, "Moderate", "#e2b100"],
                    [120, "Poor", "#f08a00"], [250, "Very poor", "#d9361c"], [Infinity, "Severe", "#8e1014"]];
 const aqiBand = (v) => AQI_BANDS.find((b) => v <= b[0]);
+// CPCB PM2.5 sub-index (the PM2.5 part of India's AQI), from the 24-hour average
+const PM_BP = [[0, 30, 0, 50], [30, 60, 50, 100], [60, 90, 100, 200], [90, 120, 200, 300], [120, 250, 300, 400], [250, 380, 400, 500]];
+function subIndex(c) { for (const [bl, bh, il, ih] of PM_BP) if (c <= bh) return Math.round(il + ((ih - il) * (c - bl)) / (bh - bl)); return 500; }
+const COMPASS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
+const COMPASS_S = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+const compass = (deg) => COMPASS[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const BAND_RGB = AQI_BANDS.map((b) => hex(b[2]));
 // stepped by band, with a slight lift toward the bottom of each band so neighbours in one band still differ
@@ -85,18 +91,19 @@ function toast(msg) {
 
 /* ---------- URL state: ?cell=…&k=…&base=sat and #tab ---------- */
 const TABS = ["cell", "alerts", "plan", "hot", "model"];
+const PANES = [...TABS, "sim"]; // "sim" is the simulation guide: a pane with no tab of its own
 function readUrl() {
   const q = new URLSearchParams(location.search);
   const tab = location.hash.slice(1);
   return { cell: q.has("cell") ? +q.get("cell") : null, k: q.has("k") ? +q.get("k") : null,
-           base: q.get("base") === "sat" ? "sat" : "map", tab: TABS.includes(tab) ? tab : null };
+           base: q.get("base") === "sat" ? "sat" : "map", tab: PANES.includes(tab) ? tab : null };
 }
 function writeUrl() {
   const q = new URLSearchParams();
   if (S.cell != null) q.set("cell", S.cell);
   if (S.k !== S.meta.k0) q.set("k", S.k);
   if (S.base === "sat") q.set("base", "sat");
-  const tab = document.querySelector('.tab[aria-selected="true"]')?.dataset.tab || "cell";
+  const tab = S.guide ? "sim" : document.querySelector('.tab[aria-selected="true"]')?.dataset.tab || "cell";
   const url = (q.toString() ? "?" + q : location.pathname) + (tab !== "cell" ? "#" + tab : "");
   history.replaceState(null, "", url);
 }
@@ -114,11 +121,15 @@ async function init() {
   S.dist = dist.map((d) => d / dmax);
   S.cityMean = frames.med.map((r) => r.reduce((a, b) => a + b, 0) / r.length);
   S.cityOver = frames.med.map((r) => r.filter((v) => v > meta.threshold).length / r.length);
+  // the city's 24-hour average up to each hour: what the AQI is computed from
+  S.city24 = S.cityMean.map((_, k) => { const w = S.cityMean.slice(Math.max(0, k - 23), k + 1); return w.reduce((a, b) => a + b, 0) / w.length; });
+  S.stationCells = new Set(stations.map((s) => s.cell));
   const sim = meta.data_mode === "simulated";
   const badge = $("modeBadge");
-  badge.textContent = sim ? "Simulated stations" : "Measured stations";
+  badge.innerHTML = `${sim ? "Simulated stations" : "Measured stations"}<span class="chip__more">How it works</span>`;
   badge.classList.toggle("sim", sim);
-  if (!sim) { badge.removeAttribute("aria-controls"); badge.removeAttribute("aria-expanded"); }
+  badge.title = "How the station data and the model work";
+  if (!sim) $("guideCardSub").textContent = "A short guide to the data and the model, on the map";
   $("issueTime").textContent = "Issued " + meta.times[meta.k0].ist;
   $("slider").max = meta.times.length - 1;
 
@@ -131,7 +142,7 @@ async function init() {
   buildMap();
   render();
   cityStats();
-  showTab(u.tab || "cell", false);
+  if (u.tab === "sim") { showTab("cell", false); openGuide(0); } else showTab(u.tab || "cell", false);
   if (S.pendingCell != null) selectCell(S.pendingCell, true);
   loadAlerts().then(() => { drawTrack(); cityCard(); });
   loadHotspots(); loadModel();
@@ -238,6 +249,12 @@ function onMapLoad() {
     const el = document.createElement("button");
     el.type = "button"; el.className = "stn"; el.style.setProperty("--d", ((j * 0.37) % 3.2).toFixed(2) + "s");
     el.setAttribute("aria-label", `${s.name} station, ${fmt(s.latest)} ${UNIT}`);
+    el.innerHTML = `<span class="stn__v">${fmt(s.latest)}</span>`;
+    el.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (S.guide && ["recipe", "grade"].includes(S.guide.id)) return guideStation(j);
+      selectCell(s.cell, false, { fly: true, zoom: 12.8 });
+    });
     const show = () => pop.setLngLat([s.lon, s.lat]).setHTML(`<b>${fmt(s.latest)} <small>${UNIT}</small></b><span>${esc(s.name)} · ${s.data_type === "simulated" ? "simulated station" : "measured station"}</span>`).addTo(map);
     el.addEventListener("mouseenter", show); el.addEventListener("focus", show);
     el.addEventListener("mouseleave", () => pop.remove()); el.addEventListener("blur", () => pop.remove());
@@ -290,6 +307,10 @@ function setBase(b, quiet) {
 
 function hoverHtml(i) {
   const k = S.k, t = S.meta.times[k];
+  if (S.scene === "cams") return `<b>${fmt(S.sim.cams_now[i])} <small>${UNIT}</small></b><span>Regional forecast only (CAMS)</span>`;
+  if (S.scene === "road") return `<b>${fmt(S.grid.road[i] * 100)} <small>of 100</small></b><span>Busy-road index (OpenStreetMap)</span>`;
+  if (S.scene === "evidence") return `<b>${fmt(S.frames.evid[S.meta.k0][i] * 100)}<small>%</small></b><span>From station readings · ${fmt(S.grid.nearest_station_km[i], 1)} km to a station</span>`;
+  if (S.scene === "stations") return S.stationCells.has(i) ? `<b>Station square</b><span>Has a reading</span>` : `<b>No reading here</b><span>The model must estimate it</span>`;
   if (S.layer === "unc") {
     const sd = S.planRatio ? S.frames.sd[S.meta.k0][i] * S.planRatio[i] : S.frames.sd[k][i];
     return `<b>±${fmt((Math.exp(1.645 * sd) - 1) * 100)}% <small>90% range</small></b><span>${S.planRatio ? "After the planned sensors" : timeText(t)}</span>`;
@@ -309,8 +330,25 @@ function intro() {
   gsap.to(S, { grow: 1, duration: 2.1, delay: 0.2, ease: "power2.out", onUpdate: applyHeights });
 }
 
+// the guide's map scenes: each shows one input on its own
+const ROAD_STOPS = [[0, [238, 238, 233]], [0.35, [244, 214, 178]], [0.7, [232, 150, 72]], [1, [176, 84, 20]]];
+const EVID_STOPS = [[0, [240, 241, 237]], [0.25, [204, 232, 214]], [0.6, [83, 172, 125]], [1, [11, 107, 67]]];
+function sceneLook(i) {
+  const sc = S.scene, k0 = S.meta.k0;
+  if (sc === "cams") { const v = S.sim.cams_now[i]; return [v, pmRGB(v)]; }
+  if (sc === "road") { const v = S.grid.road[i]; return [6 + v * 70, rampRGB(ROAD_STOPS, v)]; }
+  if (sc === "evidence") return [S.frames.med[k0][i], rampRGB(EVID_STOPS, S.frames.evid[k0][i])];
+  // "stations": only the 13 measured squares stand up
+  const st = S.sim?.stations.findIndex((x) => x.cell === i);
+  if (st == null || st < 0) return [1.5, [226, 228, 223]];
+  if (S.guide?.id === "grade" && st === S.guide.st) return [1.5, [226, 228, 223]]; // the hidden station
+  const v = S.sim.stations[st].latest || 0;
+  return [v, S.guide && st === S.guide.st ? [29, 31, 30] : pmRGB(v)];
+}
+
 function targetHeight(i) {
   const k = S.k;
+  if (S.scene) return sceneLook(i)[0];
   if (S.layer === "pm") return S.frames.med[k][i];
   const v = S.planRatio ? S.frames.sd[S.meta.k0][i] * S.planRatio[i] : S.frames.sd[k][i];
   return (v / 0.25) * 90;
@@ -322,7 +360,8 @@ function paintColors() {
   const fadeTo = S.base === "sat" ? [235, 238, 236] : [246, 246, 243];
   for (let i = 0; i < S.grid.lat.length; i++) {
     let c;
-    if (S.layer === "pm") {
+    if (S.scene) c = sceneLook(i)[1];
+    else if (S.layer === "pm") {
       const ev = f.evid[k][i];
       c = mix(pmRGB(f.med[k][i]), fadeTo, ev >= 0.6 ? 0 : ev >= 0.25 ? 0.14 : 0.28); // faded = little evidence
     } else {
@@ -338,7 +377,7 @@ function applyHeights() {
   for (let i = 0; i < S.H.length; i++) {
     const wave = Math.min(1, Math.max(0, g - S.dist[i] * 0.45));
     const e = 1 - (1 - wave) ** 3;
-    const lift = i === S.cell ? 1 + 0.22 * S.lift : 1; // the picked column stands a little taller
+    const lift = i === S.cell && !S.guide ? 1 + 0.22 * S.lift : 1; // the picked column stands a little taller
     map.setFeatureState({ source: "cells", id: i }, { h: S.H[i] * e * S.v3 * lift });
   }
 }
@@ -436,11 +475,26 @@ function render(animate) {
   updateCells(animate);
   legend();
   cityCard();
-  if (S.cell != null) selectCell(S.cell, true, { refresh: true });
+  if (S.cell == null || S.guide) return;
+  if (!S.playing) return selectCell(S.cell, true, { refresh: true });
+  // while playing, the big number follows every frame; the full panel catches up about once a second
+  const el = $("bigNum"); if (el) el.textContent = fmt(S.frames.med[S.k][S.cell]);
+  const now = performance.now();
+  if (now - (S.lastCellFetch || 0) > 1100) { S.lastCellFetch = now; selectCell(S.cell, true, { refresh: true }); }
 }
 
 function legend() {
   const pm = S.layer === "pm";
+  if (S.scene) {
+    const L = {
+      cams: ["Regional forecast only", UNIT, `<div class="steps">${AQI_BANDS.map((b) => `<i style="background:${b[2]}"></i>`).join("")}</div><div class="steps__l"><span>0</span><span>30</span><span>60</span><span>90</span><span>120</span><span>250</span></div>`, "CAMS alone, before any station or road detail."],
+      road: ["Busy-road index", "0–100", `<div class="ramp" style="background:linear-gradient(90deg,${ROAD_STOPS.map(([v, c]) => `rgb(${c}) ${v * 100}%`).join(",")})"></div><div class="ticks"><span>quiet</span><span>busiest</span></div>`, "Main-road length in each square, from OpenStreetMap."],
+      stations: ["Station readings", UNIT, `<div class="steps">${AQI_BANDS.map((b) => `<i style="background:${b[2]}"></i>`).join("")}</div><div class="steps__l"><span>0</span><span>30</span><span>60</span><span>90</span><span>120</span><span>250</span></div>`, "Only these squares have a reading. Every other square is flat: unknown."],
+      evidence: ["How much comes from stations", "share", `<div class="ramp" style="background:linear-gradient(90deg,${EVID_STOPS.map(([v, c]) => `rgb(${c}) ${v * 100}%`).join(",")})"></div><div class="ticks"><span>0%</span><span>25%</span><span>60%</span><span>100%</span></div>`, "Green squares lean on a nearby station. Pale ones rely on CAMS and roads."],
+    }[S.scene];
+    $("legend").innerHTML = `<div class="legend__h"><b>${L[0]}</b><span>${L[1]}</span></div>${L[2]}<p>${L[3]}</p>`;
+    return;
+  }
   const h = S.view === "3d" ? "Height and colour both show it. " : "";
   if (pm) {
     $("legend").innerHTML = `<div class="legend__h"><b>PM2.5 · AQI band</b><span>${UNIT}</span></div>
@@ -470,7 +524,20 @@ function cityCard() {
   if (!el.firstChild) {
     el.innerHTML = `<div class="cc__top"><p class="eyebrow" style="margin:0">City mean</p><span class="band" id="ccBand"></span></div>
       <div class="cc__v"><b id="ccNum">0</b><span>${UNIT} PM2.5</span></div>
-      <p class="sub" id="ccSub"></p><div id="ccEp"></div>`;
+      <p class="sub" id="ccSub"></p>
+      <div class="cc__row"><span class="cc__aqi" title="India's AQI from PM2.5 alone, 24-hour average">AQI <b id="ccAqi">–</b><small id="ccAqiCat"></small></span>
+        <span class="cc__wind" id="ccWindBox"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path id="ccArrow" d="M8 2 12 13 8 10.4 4 13z" fill="currentColor"/></svg><span id="ccWind"></span></span></div>
+      <div id="ccEp"></div>`;
+  }
+  const aqi = subIndex(S.city24[k]), cat = aqiBand(S.city24[k]);
+  $("ccAqi").textContent = aqi; $("ccAqiCat").textContent = cat[1];
+  $("ccAqi").parentElement.style.setProperty("--b", cat[2]);
+  const w = S.meta.wind?.[k];
+  if (w) {
+    $("ccArrow").setAttribute("transform", `rotate(${w[1] + 180} 8 8)`); // the arrow points where the air goes
+    $("ccWind").textContent = `Wind ${fmt(w[0], 1)} m/s from ${COMPASS_S[Math.round((((w[1] % 360) + 360) % 360) / 45) % 8]}`;
+    $("ccWindBox").title = w[0] < 1.5 ? "Light wind: smoke and dust stay where they are made" : "Wind carries pollution away and spreads it out";
+    $("ccWindBox").classList.toggle("calm", w[0] < 1.5);
   }
   const band = $("ccBand");
   band.style.setProperty("--b", b[2]); band.textContent = b[1];
@@ -518,7 +585,7 @@ async function selectCell(i, keepTab, opts = {}) {
   const d = c.drivers, pos = (v) => Math.max(0, v);
   const tot = Math.max(1, d.regional_background + pos(d.station_calibration) + pos(d.road_proximity) + pos(d.local_unexplained));
   const seg = (v, col) => `<span style="width:${(pos(v) / tot) * 100}%;background:${col}"></span>`;
-  const kindLabel = c.kind === "forecast" ? "Forecast" : "Estimate · no sensor in this square";
+  const kindLabel = c.kind === "forecast" ? "Forecast" : S.stationCells?.has(i) ? "Estimate · a station is in this square" : "Estimate · no station in this square";
   const smax = Math.max(c.hi, thr) * 1.15, P = (v) => `${(v / smax) * 100}%`;
   const conf = c.confidence[0].toUpperCase() + c.confidence.slice(1);
   const drow = (col, name, v) => `<li><i style="background:${col}"></i>${name}<b>${v >= 0 ? "" : "−"}${fmt(Math.abs(v), 1)}</b></li>`;
@@ -528,7 +595,7 @@ async function selectCell(i, keepTab, opts = {}) {
     <section class="readout" style="--b:${band[2]}">
       <div class="readout__top"><p class="eyebrow" style="margin:0">${kindLabel}</p><span class="band" style="--b:${band[2]}">${band[1]}</span></div>
       <h2 class="big"><b id="bigNum">${fmt(c.pm25)}</b><span>${UNIT}<br>PM2.5</span></h2>
-      <p class="sub">${esc(S.meta.times[c.k].ist)} · sub-index <b>${c.subindex_hourly_indicative}</b> now, <b>${c.subindex_rolling24_end}</b> over 24 h</p>
+      <p class="sub">${esc(S.meta.times[c.k].ist)} · <span class="aqi" style="--b:${aqiBand(c.pm25_24h)[2]}">AQI <b>${c.subindex_rolling24_end}</b></span> over the last 24 h (${fmt(c.pm25_24h)} ${UNIT} average)</p>
       <div class="rangebar" role="img" aria-label="90% range ${fmt(c.lo)} to ${fmt(c.hi)} ${UNIT}; the standard is ${thr}">
         <div class="rangebar__axis"></div>
         <div class="rangebar__band" style="left:${P(c.lo)};width:calc(${P(c.hi)} - ${P(c.lo)})"></div>
@@ -538,7 +605,8 @@ async function selectCell(i, keepTab, opts = {}) {
       <div class="rangebar__l"><span>90% range ${fmt(c.lo)}–${fmt(c.hi)}</span><span>${fmt(smax)}</span></div>
       <div class="evid"><span class="pill ${c.confidence}">${conf} local evidence · ${c.local_evidence_pct}%</span>Nearest station <b class="num">${c.nearest_station_km} km</b></div>
     </section>
-    <p class="muted small" style="margin:10px 2px 0">The official AQI uses 24-hour averages of several pollutants; this band uses PM2.5 alone.</p>
+    <p class="muted small" style="margin:10px 2px 0">AQI here is India’s scale for PM2.5 alone (the official AQI also uses other pollutants). The band colours this hour’s value.</p>
+    ${outlook(c)}
     <section class="sec">
       <div class="sec__h"><h3>What drives this estimate</h3><span>${UNIT}</span></div>
       <div class="drivers">${seg(d.regional_background, DRIVER.regional)}${seg(d.station_calibration, DRIVER.station)}${seg(d.road_proximity, DRIVER.road)}${seg(d.local_unexplained, DRIVER.local)}</div>
@@ -565,6 +633,32 @@ async function selectCell(i, keepTab, opts = {}) {
     }
     if (isNew && !opts.refresh) gsap.from("#cellBody .drivers span", { scaleX: 0, duration: 0.6, stagger: 0.06, ease: "power3.out", delay: 0.1 });
   }
+}
+
+// the next 48 hours in this square, in words a resident can act on
+function outlook(c) {
+  const T = S.meta.times, k0 = S.meta.k0, thr = S.meta.threshold, med = c.series.med, n = med.length;
+  if (n <= k0 + 1) return "";
+  let worst = k0 + 1, best = k0 + 1, a = -1, b = -1;
+  for (let k = k0 + 1; k < n; k++) {
+    if (med[k] > med[worst]) worst = k;
+    if (med[k] < med[best]) best = k;
+    if (med[k] > thr && (a < 0 || b === k - 1)) { if (a < 0) a = k; b = k; }
+  }
+  const when = (k) => `${dayOf(T[k].ist)} ${hm(T[k].ist)}`;
+  const wb = aqiBand(med[worst]), bb = aqiBand(med[best]);
+  let advice;
+  if (a >= 0) advice = `<b>Above the ${thr} standard from ${when(a)} to ${hm(T[b].ist)}.</b> Children, older people and anyone with asthma or a heart condition: move exercise and long outdoor time out of this window, and keep windows shut near busy roads.`;
+  else if (med[worst] > 30) advice = `<b>No hour above the ${thr} standard.</b> Fine for most people. Sensitive people may notice it around ${when(worst)}.`;
+  else advice = `<b>Good air for the whole 48 hours.</b>`;
+  return `<section class="sec outlook">
+      <div class="sec__h"><h3>Next 48 hours here</h3><span>forecast</span></div>
+      <div class="tiles">
+        <div class="tile" style="--b:${wb[2]}"><b class="dotv">${fmt(med[worst])}<small> ${UNIT}</small></b>Worst: ${esc(when(worst))}</div>
+        <div class="tile" style="--b:${bb[2]}"><b class="dotv">${fmt(med[best])}<small> ${UNIT}</small></b>Cleanest: ${esc(when(best))}</div>
+      </div>
+      <p class="advice">${advice}</p>
+    </section>`;
 }
 
 // panel content slides up into place, a few pixels, card after card
@@ -644,7 +738,7 @@ function cityStats() {
     <div class="tile"><b>${Math.round((low / n) * 100)}<small>%</small></b>of the city has little station evidence</div>
     <div class="tile warn"><b>${fmt(peak)}</b>${UNIT}, highest forecast in 48 h</div>
     <div class="tile"><b>${S.meta.n_facilities.toLocaleString("en-IN")}</b>schools and health sites mapped</div>
-    <div class="tile"><b>${fmt(w.wind_ms, 1)}<small> m/s</small></b>wind from ${fmt(w.wind_from_deg)}°</div>`;
+    <div class="tile"><b>${fmt(w.wind_ms, 1)}<small> m/s</small></b>wind from the ${compass(w.wind_from_deg)}</div>`;
 }
 
 /* ---------- Warnings ---------- */
@@ -824,6 +918,12 @@ async function loadModel() {
       <div class="sec__h"><h3>Forecast error by lead time</h3><span>backtest, MAE</span></div>
       <div class="chartbox"><canvas id="btChart" role="img" aria-label="Forecast error by lead time for AeroTwin, persistence and raw CAMS"></canvas></div>
     </section>
+    ${sim ? `<section class="sec">
+      <div class="sec__h"><h3>Checked against a known answer</h3><span>simulation</span></div>
+      <p class="small">The station readings were made from rules we wrote down first. The model never saw them, so we can check what it found:
+        road effect <b class="num">${m.model.road_effect_b1}</b> against the true <b class="num">${rec?.road_effect_true}</b>, station offset <b class="num">${rec?.calibration_estimated}</b> against <b class="num">${rec?.calibration_true}</b>.</p>
+      <button class="btn btn--ghost btn--sm" type="button" data-action="guide" data-step="grade">See how the simulation works</button>
+    </section>` : ""}
     <section class="sec">
       <div class="sec__h"><h3>Data sources</h3><span>${sim ? "stations simulated" : "all measured"}</span></div>
       <ul class="srcs">
@@ -865,8 +965,333 @@ async function loadModel() {
   if (!$("tab-model").hidden) enter($("tab-model"));
 }
 
+/* ---------- The simulation guide: one idea a step, each with its own map scene ---------- */
+const RECIPE = {
+  regional: ["Regional forecast (CAMS)", "Real: the 45 km forecast at this spot", "#b9bfba"],
+  calibration: ["Stations read higher than CAMS", "Hidden rule: +{cal}% everywhere", "#2c8a88"],
+  road: ["Busy roads nearby", "Hidden rule: more road, more PM2.5", "#e0893a"],
+  local: ["Neighbourhood patch", "A smooth random pattern about 6 km across", "#5b6ea8"],
+  time_of_day: ["Time of day", "Rush hours up, afternoons down", "#c9a227"],
+  drift: ["Slow weather swings", "Builds up over hours, like real smog", "#7a9e9f"],
+  noise: ["Sensor noise", "A small random error, like any sensor", "#a3a6a2"],
+};
+const pct = (logm) => Math.round((Math.exp(logm) - 1) * 100);
+const isSim = () => S.sim?.mode === "simulated";
+
+const GUIDE = [
+  { id: "intro", scene: null, title: "What this map shows",
+    html: () => {
+      const n = S.grid.lat.length;
+      return `<p class="lead">Bengaluru is cut into <b>${n} squares</b>, each 1 km across. A square’s height and colour show its <b>PM2.5</b>: the fine dust that gets deep into the lungs, in ${UNIT}.</p>
+      <p>The map is made from four inputs. ${isSim() ? "Three are real. The fourth, the station readings, is <b>simulated</b> in this demo." : "All four are real, measured data."} The next steps take them one at a time.</p>
+      <ul class="inputs">
+        <li><i class="ok"></i><b>Regional forecast</b><span>Copernicus CAMS, real</span></li>
+        <li><i class="ok"></i><b>Busy roads, schools, hospitals</b><span>OpenStreetMap, real</span></li>
+        <li><i class="ok"></i><b>Wind and weather</b><span>Open-Meteo, real</span></li>
+        <li><i class="${isSim() ? "sim" : "ok"}"></i><b>Station readings</b><span>${isSim() ? "13 places, simulated" : "13 CPCB stations, measured"}</span></li>
+      </ul>`;
+    } },
+  { id: "cams", scene: "cams", title: "Input 1: the regional forecast",
+    html: () => {
+      const v = S.sim.cams_now, lo = Math.min(...v), hi = Math.max(...v);
+      return `<p class="lead">Copernicus CAMS forecasts air quality from satellites and weather models. It is real data, but its grid is <b>45 km</b> wide: bigger than the whole city.</p>
+      <p>Look at the map: the columns form one smooth slope, from <b class="num">${fmt(lo)}</b> to <b class="num">${fmt(hi)}</b> ${UNIT} right now. CAMS cannot see a busy junction or a quiet park.</p>
+      <p class="note">This is the starting point for every square.</p>`;
+    } },
+  { id: "road", scene: "road", title: "Input 2: busy roads",
+    html: () => {
+      const w = S.meta.wind[S.meta.k0];
+      return `<p class="lead">Traffic is one of the city’s biggest local sources of PM2.5. OpenStreetMap gives every main road, so we add up the road length in each square.</p>
+      <p>Tall orange squares have the most main roads: Silk Board, the ring roads, the city centre. Pale squares are quiet.</p>
+      <p>Wind is real too: right now <b>${fmt(w[0], 1)} m/s from the ${compass(w[1])}</b>. Light wind lets dust pile up, which is why mornings are often worst.</p>`;
+    } },
+  { id: "stations", scene: "stations", title: "Input 3: the 13 station readings",
+    html: () => isSim()
+      ? `<p class="lead">Bengaluru has 13 official CPCB stations, the rings on the map. They are the only places where PM2.5 is actually measured. Every other square is flat: unknown.</p>
+      <p>Their live readings come through OpenAQ, which needs a free key. This demo runs without one, so it makes <b>stand-in readings</b> at the same 13 places.</p>
+      <div class="callout"><b>Why simulate?</b> Because then we know the right answer. Like a teacher who writes the answer key before setting the exam, we can check whether the model finds it.</div>`
+      : `<p class="lead">These 13 rings are CPCB stations. They are the only places where PM2.5 is measured. Every other square is flat: unknown, until the model estimates it.</p>`,
+  },
+  { id: "recipe", scene: "stations", simOnly: true, title: "How one simulated reading is made",
+    html: () => {
+      const st = S.sim.stations[S.guide.st];
+      const steps = st.recipe, t = S.sim.truth;
+      let run = 0; const rows = steps.map((x) => { const a = run; run += x.ug; return [x, a, run]; });
+      const max = Math.max(...rows.map((r) => Math.max(r[1], r[2]))) * 1.05;
+      const P = (v) => (v / max) * 100;
+      return `${stationPicker()}
+      <p class="lead">Each hour, a reading is built in seven steps. Most steps follow a <b>hidden rule</b> we wrote down first. The model never sees these rules.</p>
+      <div class="wf" role="img" aria-label="${esc(st.name)}: the simulated reading ${fmt(st.recipe_total, 1)} ${UNIT} built from seven ingredients">
+        ${rows.map(([x, a, b]) => { const R = RECIPE[x.step]; return `<div class="wf__row">
+          <div class="wf__l"><b>${R[0]}</b><span>${R[1].replace("{cal}", pct(t.calibration_b0))}</span></div>
+          <div class="wf__bar"><i style="left:${P(Math.min(a, b))}%;width:${Math.max(0.8, P(Math.abs(b - a)))}%;background:${R[2]}"></i></div>
+          <b class="wf__v num">${x.step === "regional" ? "" : x.ug >= 0 ? "+" : "−"}${fmt(Math.abs(x.ug), 1)}</b></div>`; }).join("")}
+        <div class="wf__row wf__total"><div class="wf__l"><b>Simulated reading</b><span>${esc(st.latest_time)}</span></div>
+          <div class="wf__bar"><i style="left:0;width:${P(st.recipe_total)}%;background:${INK}"></i></div><b class="wf__v num">${fmt(st.latest, 1)}</b></div>
+      </div>
+      <p class="small muted">Road rule: ${t.road_effect_b1} × this square’s road index (${fmt(st.road, 2)}, where 1 is the busiest). ${Math.round(t.missing_rate * 100)}% of hours are left blank, like a sensor that drops out (${st.gaps} here in 5 days).</p>
+      <div class="sec__h" style="margin-top:14px"><h3>Five days at ${esc(st.name)}</h3><span>${UNIT}</span></div>
+      <div class="chartbox chartbox--sm"><canvas id="gChart" role="img" aria-label="Simulated readings at ${esc(st.name)} over five days, beside the regional forecast"></canvas></div>
+      <div class="chartlegend"><span><i style="background:${INK}"></i>Simulated reading</span><span><i class="dash grey"></i>Regional forecast (CAMS)</span></div>`;
+    },
+    after: () => stationChart() },
+  { id: "evidence", scene: "evidence", title: "The model works the rules out again",
+    html: () => {
+      const ev = S.frames.evid[S.meta.k0], low = ev.filter((v) => v < 0.25).length;
+      return `<div class="gets">
+        <div><p class="eyebrow">The model gets</p><p>The regional forecast, the roads, the wind and the 13 readings.</p></div>
+        <div><p class="eyebrow">It never sees</p><p>${isSim() ? "The hidden rules, or what any square without a station is really like." : "What any square without a station is really like."}</p></div></div>
+      <p class="lead">From the readings it learns how much stations differ from CAMS and how much busy roads add. Then it spreads what each station saw to nearby squares, further along the wind.</p>
+      <p>On the map, <b>green</b> squares lean on a nearby station. <b>Pale</b> ones, ${Math.round((low / ev.length) * 100)}% of the city, have no station close enough, so there the model relies on CAMS and roads and gives a wider range.</p>`;
+    } },
+  { id: "grade", scene: "stations", title: "Marking the model’s answers",
+    html: () => {
+      const e = S.sim.estimated, t = S.sim.truth, L = S.sim.loso, m = Object.values(L.models), st = S.sim.stations[S.guide.st];
+      const rule = (name, key, found, note) => `<div class="rule"><b>${name}</b>
+        <div class="rule__bars"><span>Answer key</span><div><i style="width:${Math.min(100, (key / Math.max(key, found)) * 100)}%"></i></div><b class="num">+${key}%</b>
+          <span>Model found</span><div><i class="f" style="width:${Math.min(100, (found / Math.max(key, found)) * 100)}%"></i></div><b class="num">+${found}%</b></div>
+        <p class="small muted">${note}</p></div>`;
+      const close = (a, b) => Math.abs(a - b) <= Math.max(3, 0.15 * Math.abs(a));
+      const cal = [pct(t?.calibration_b0 || 0), pct(e.calibration_b0)], road = [pct(t?.road_effect_b1 || 0), pct(e.road_effect_b1)];
+      return `${isSim() ? `<h3>1. Did it find the hidden rules?</h3>
+      ${rule("Stations read higher than CAMS", cal[0], cal[1], close(...cal) ? "A close match." : "Not a close match yet.")}
+      ${rule("Busy-road boost at the busiest square", road[0], road[1], close(...road) ? "A close match." : `Lower than the key. With only 13 stations, part of the road effect hides inside the neighbourhood patches. More stations would sharpen it: the Sensors tab plans where.`)}
+      <h3 style="margin-top:20px">2. Hide a station, then predict it</h3>` : `<h3>Hide a station, then predict it</h3>`}
+      <p class="small">We hide one station, run the model on the other 12, and compare its guess with the real reading. Pick any station: its ring disappears from the map.</p>
+      ${stationPicker()}
+      <div class="chartbox chartbox--sm"><canvas id="gChart" role="img" aria-label="Hidden station ${esc(st.name)}: true readings against the model's predictions over the last 24 hours"></canvas></div>
+      <div class="chartlegend"><span><i style="background:${INK}"></i>True reading</span><span><i style="background:${GREEN}"></i>Model, station hidden</span><span><i class="band"></i>90% range</span><span><i class="dash grey"></i>CAMS alone</span></div>
+      <div class="tiles tiles--3">
+        <div class="tile win"><b>${fmt(m[0].mae, 1)}</b>${UNIT} average miss, AeroTwin</div>
+        <div class="tile"><b>${fmt(m[1].mae, 1)}</b>distance average of the others</div>
+        <div class="tile"><b>${fmt(m[2].mae, 1)}</b>CAMS alone</div>
+      </div>
+      <p class="small">Across all 13 stations, the true reading fell inside the model’s 90% range <b>${L.interval_coverage_90}%</b> of the time. About 90% is what an honest range should give.</p>`;
+    },
+    after: () => looChart() },
+  { id: "forecast", scene: null, title: "From the map to a warning",
+    html: () => {
+      const ep = S.alertsData?.episode, c = S.alertsData?.counts;
+      return `<p class="lead">The model then runs <b>48 hours ahead</b> with the weather forecast. Press play to watch it.</p>
+      ${ep ? `<p>When most of the city is forecast above ${S.meta.threshold} ${UNIT}, it issues <b>one city-wide alert</b>: this run expects one ${esc(dayOf(ep.start))} ${hm(ep.start)}–${hm(ep.end)}, ${ep.lead_h} hours ahead.</p>` : `<p>This run forecasts no city-wide episode.</p>`}
+      ${c ? `<p>Each school or hospital in a square above the standard gets its own warning, in English and Kannada. This run has <b>${plural(c.WARNING, "warning", "warnings")}</b>, and <b>${plural(c.VERIFY, "place", "places")}</b> marked “verify”, where the evidence is too weak to warn.</p>` : ""}
+      <div class="row" style="justify-content:flex-start;gap:8px"><button class="btn btn--sm" type="button" data-action="gplay">Play the next 48 hours</button>
+        <button class="btn btn--ghost btn--sm" type="button" data-action="galerts">Open the warnings</button></div>`;
+    } },
+  { id: "real", scene: null, simOnly: true, title: "Switching to real readings",
+    html: () => `<p class="lead">Nothing in the model changes. Add a free OpenAQ key and restart, and the 13 rings show measured CPCB readings.</p>
+      <ol class="howto"><li>Get a free key at openaq.org.</li><li>Set <code>OPENAQ_API_KEY</code> before starting the server.</li><li>Run <code>run.ps1</code> and press refresh.</li></ol>
+      <p>The same checks then run on real readings: hide a station and predict it, and test the 48-hour forecast on past days. The answer key steps leave this guide, because a real city has none.</p>
+      <div class="callout">Until then, read the accuracy figures as proof that the method works, not as how it does on real sensors.</div>` },
+];
+
+function stationPicker() {
+  return `<div class="stpick"><label for="gSt">Station</label><select id="gSt">${S.sim.stations.map((x, j) =>
+    `<option value="${j}"${j === S.guide.st ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select><span class="muted small">or click a ring</span></div>`;
+}
+const guideSteps = () => GUIDE.filter((g) => isSim() || !g.simOnly);
+
+async function openGuide(step = 0) {
+  if (!S.sim) {
+    try { S.sim = await api("/api/simulation"); } catch (e) { toast("The guide couldn’t load its data"); return; }
+  }
+  const steps = guideSteps();
+  const i = typeof step === "string" && isNaN(+step) ? Math.max(0, steps.findIndex((g) => g.id === step)) : +step;
+  if (!S.guide) {
+    togglePlay(false); if (S.demo) setDemo(false);
+    S.guidePrev = { layer: S.layer, k: S.k, view: S.view };
+    // start on the station with the busiest roads: its recipe shows every ingredient
+    const busiest = S.sim.stations.reduce((b, x, j, a) => (x.road > a[b].road ? j : b), 0);
+    S.guide = { i: 0, st: busiest, id: null };
+    document.querySelectorAll(".tab").forEach((b) => { b.setAttribute("aria-selected", false); b.tabIndex = -1; });
+    document.querySelectorAll(".tabbody").forEach((d) => (d.hidden = d.id !== "tab-sim"));
+    document.body.classList.add("is-guide");
+    if (S.cell != null && S.mapReady) { S.map.setFeatureState({ source: "cells", id: S.cell }, { sel: false }); S.pulse?.getElement().classList.add("is-off"); }
+    moveInk();
+    if (PHONE()) setSheet("half");
+  }
+  guideGo(i);
+}
+
+function guideGo(i) {
+  const steps = guideSteps();
+  i = Math.max(0, Math.min(steps.length - 1, i));
+  clearInterval(S.gplay);
+  const g = steps[i], prev = S.guide.id;
+  Object.assign(S.guide, { i, id: g.id });
+  S.scene = g.scene;
+  if (S.k !== S.meta.k0) { S.k = S.meta.k0; $("slider").value = S.k; }
+  if (S.layer !== "pm") { S.layer = "pm"; document.querySelectorAll("[data-layer]").forEach((b) => { const on = b.dataset.layer === "pm"; b.classList.toggle("is-on", on); b.setAttribute("aria-checked", on); }); }
+  if (S.view !== "3d" && g.scene) setView("3d");
+  document.body.dataset.scene = g.scene || "";
+  markStations();
+  render(true);
+  const title = typeof g.title === "function" ? g.title() : g.title, next = steps[i + 1];
+  const nextT = next ? (typeof next.title === "function" ? next.title() : next.title) : "";
+  const box = $("tab-sim");
+  if (S.gchart) { S.gchart.destroy(); S.gchart = null; }
+  box.innerHTML = `
+    <div class="guide__top"><p class="eyebrow" style="margin:0">How it works · step ${i + 1} of ${steps.length}</p>
+      <button class="ibtn ibtn--sq" type="button" data-action="gclose" aria-label="Close the guide" title="Close (Esc)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
+    <div class="guide__dots">${steps.map((s, j) => `<button type="button" data-action="gstep" data-i="${j}" class="${j === i ? "on" : j < i ? "done" : ""}" aria-label="Step ${j + 1}: ${esc(typeof s.title === "function" ? s.title() : s.title)}"${j === i ? ' aria-current="step"' : ""}></button>`).join("")}</div>
+    <h2 id="guideTitle" tabindex="-1">${title}</h2>
+    <div class="guide__body">${g.html()}</div>
+    <div class="guide__nav">
+      <button class="btn btn--ghost" type="button" data-action="gback"${i === 0 ? " disabled" : ""}>Back</button>
+      ${next ? `<button class="btn" type="button" data-action="gnext"><span class="guide__next"><b>Next:</b> ${esc(nextT)}</span></button>`
+             : `<button class="btn" type="button" data-action="gclose">Explore the map</button>`}
+    </div>`;
+  box.scrollTop = 0;
+  g.after?.();
+  if (prev !== null && prev !== g.id) enter(box.querySelector(".guide__body"));
+  guideCamera(g);
+  writeUrl();
+  if (prev !== null) box.querySelector("#guideTitle").focus({ preventScroll: true });
+}
+
+function guideCamera(g) {
+  if (!S.mapReady) return;
+  const st = S.sim.stations[S.guide.st];
+  if (g.id === "recipe" || g.id === "grade")
+    S.map.flyTo({ center: [st.lon, st.lat], zoom: 11.6, pitch: PITCH_3D, bearing: S.map.getBearing(), padding: camPad(), speed: 0.8, essential: true, ...(REDUCED ? { duration: 0 } : {}) });
+  else flyCity();
+}
+
+function guideStation(j) {
+  if (!S.guide) return;
+  S.guide.st = j;
+  const g = guideSteps()[S.guide.i];
+  markStations();
+  render(true);
+  const body = $("tab-sim").querySelector(".guide__body");
+  if (S.gchart) { S.gchart.destroy(); S.gchart = null; }
+  body.innerHTML = g.html();
+  g.after?.();
+  guideCamera(g);
+}
+
+// rings show their readings in the guide; the picked one is marked, and hidden in the hide-a-station test
+function markStations() {
+  (S.stnMarkers || []).forEach((m, j) => {
+    const el = m.getElement();
+    el.classList.toggle("is-pick", !!S.guide && ["recipe", "grade"].includes(S.guide.id) && j === S.guide.st);
+    el.classList.toggle("is-hidden", !!S.guide && S.guide.id === "grade" && j === S.guide.st);
+  });
+  document.body.classList.toggle("show-stn", !!S.guide && ["stations", "recipe", "grade"].includes(S.guide.id));
+}
+
+function guidePlay() {
+  clearInterval(S.gplay);
+  S.scene = null; document.body.dataset.scene = "";
+  let k = S.meta.k0;
+  const last = S.meta.times.length - 1;
+  if (REDUCED) { const r = episodeRange(); S.k = r ? r[0] : last; $("slider").value = S.k; render(false); return; }
+  S.gplay = setInterval(() => {
+    k += 1; S.k = k; $("slider").value = k; render(true);
+    if (k >= last) clearInterval(S.gplay);
+  }, 140);
+}
+
+function endGuide(quiet) {
+  if (!S.guide) return;
+  clearInterval(S.gplay);
+  if (S.gchart) { S.gchart.destroy(); S.gchart = null; }
+  const p = S.guidePrev || {};
+  S.guide = null; S.scene = null;
+  document.body.classList.remove("is-guide"); document.body.dataset.scene = "";
+  markStations();
+  if (S.cell != null && S.mapReady) { S.map.setFeatureState({ source: "cells", id: S.cell }, { sel: true }); S.pulse?.getElement().classList.remove("is-off"); }
+  S.layer = p.layer || "pm";
+  document.querySelectorAll("[data-layer]").forEach((b) => { const on = b.dataset.layer === S.layer; b.classList.toggle("is-on", on); b.setAttribute("aria-checked", on); });
+  S.k = p.k ?? S.meta.k0; $("slider").value = S.k;
+  render(true);
+  if (!quiet) { showTab("cell"); flyCity(); $("modeBadge").focus({ preventScroll: true }); }
+}
+
+function stationChart() {
+  if (typeof Chart === "undefined") return;
+  const st = S.sim.stations[S.guide.st], T = S.sim.times;
+  S.gchart = new Chart($("gChart"), { type: "line",
+    data: { labels: T, datasets: [
+      { data: st.obs, borderColor: INK, borderWidth: 1.6, pointRadius: 0, tension: 0.2, spanGaps: false, label: "Simulated reading" },
+      { data: st.cams, borderColor: "#9aa09b", borderDash: [4, 3], borderWidth: 1.2, pointRadius: 0, label: "CAMS" }] },
+    options: { animation: false, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+      plugins: { legend: { display: false }, tooltip: { backgroundColor: "#fff", titleColor: INK, bodyColor: INK, borderColor: "#e6e6e1", borderWidth: 1, displayColors: false,
+        callbacks: { label: (it) => `${it.dataset.label}: ${fmt(it.raw, 1)} ${UNIT}` } } },
+      scales: { x: { grid: { display: false }, ticks: { autoSkip: false, maxRotation: 0, callback: (v, i) => (T[i].includes(", 12:") ? T[i].split(" ")[0] : "") } },
+                y: { beginAtZero: true, grid: { color: "#efefeb" }, border: { display: false }, ticks: { maxTicksLimit: 4 } } } } });
+}
+
+function looChart() {
+  if (typeof Chart === "undefined") return;
+  const st = S.sim.stations[S.guide.st], tr = st.loso, T = S.meta.times, k0 = S.meta.k0;
+  if (!tr.length) return;
+  const col = (j) => tr.map((r) => r[j]);
+  S.gchart = new Chart($("gChart"), { type: "line",
+    data: { labels: tr.map((r) => hm(T[k0 + r[0]]?.ist || "")), datasets: [
+      { data: col(3), borderWidth: 0, pointRadius: 0, fill: false },
+      { data: col(4), borderWidth: 0, pointRadius: 0, fill: "-1", backgroundColor: "rgba(11,107,67,.14)" },
+      { data: col(2), borderColor: GREEN, borderWidth: 2, pointRadius: 0, tension: 0.25, label: "Model, station hidden" },
+      { data: col(1), borderColor: INK, backgroundColor: INK, borderWidth: 0, pointRadius: 2.5, showLine: false, label: "True reading" },
+      { data: col(6), borderColor: "#9aa09b", borderDash: [4, 3], borderWidth: 1.2, pointRadius: 0, label: "CAMS alone" }] },
+    options: { animation: false, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
+      plugins: { legend: { display: false }, tooltip: { filter: (it) => it.datasetIndex >= 2, backgroundColor: "#fff", titleColor: INK, bodyColor: INK, borderColor: "#e6e6e1", borderWidth: 1, displayColors: false,
+        callbacks: { label: (it) => `${it.dataset.label}: ${fmt(it.raw, 1)} ${UNIT}` } } },
+      scales: { x: { grid: { display: false }, ticks: { autoSkip: false, maxRotation: 0, callback: (v, i) => (i % 6 === 0 ? tr.map((r) => hm(T[k0 + r[0]]?.ist || ""))[i] : "") } },
+                y: { beginAtZero: true, grid: { color: "#efefeb" }, border: { display: false }, ticks: { maxTicksLimit: 4 } } } } });
+}
+
+/* ---------- Find a place; show the air where I am ---------- */
+(function search() {
+  const q = $("q"), list = $("qList");
+  let hits = [], cur = -1, timer = null, seq = 0;
+  const close = () => { list.hidden = true; q.setAttribute("aria-expanded", "false"); q.removeAttribute("aria-activedescendant"); cur = -1; };
+  const draw = () => {
+    if (!hits.length) { list.innerHTML = `<li class="none">${q.value.trim().length < 2 ? "Type two letters or more" : "No school, hospital or station by that name"}</li>`; }
+    else list.innerHTML = hits.map((h, j) => `<li id="qh${j}" role="option" aria-selected="${j === cur}" data-j="${j}"><span class="fi">${KIND[h.kind] ? `<svg viewBox="0 0 16 16" aria-hidden="true">${KIND[h.kind][1]}</svg>` : '<span class="stn-dot"></span>'}</span><b>${esc(h.name)}</b><small>${h.kind === "station" ? "station" : h.kind}</small></li>`).join("");
+    list.hidden = false; q.setAttribute("aria-expanded", "true");
+    if (cur >= 0) q.setAttribute("aria-activedescendant", "qh" + cur);
+  };
+  const pick = (h) => {
+    if (!h || !S.meta) return;
+    close(); q.value = h.name; q.blur();
+    selectCell(h.cell, false, { fly: true, zoom: 13.4 });
+  };
+  q.addEventListener("input", () => {
+    clearTimeout(timer);
+    const v = q.value.trim();
+    if (v.length < 2) { hits = []; v ? draw() : close(); return; }
+    timer = setTimeout(async () => {
+      const my = ++seq;
+      try { const r = await api("/api/search?q=" + encodeURIComponent(v)); if (my !== seq) return; hits = r; cur = r.length ? 0 : -1; draw(); } catch { /* offline */ }
+    }, 160);
+  });
+  q.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { if (!hits.length) return; e.preventDefault(); cur = (cur + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length; draw(); }
+    else if (e.key === "Enter") { e.preventDefault(); pick(hits[Math.max(0, cur)]); }
+    else if (e.key === "Escape") { e.stopPropagation(); close(); }
+  });
+  list.addEventListener("pointerdown", (e) => { const li = e.target.closest("[data-j]"); if (li) { e.preventDefault(); pick(hits[+li.dataset.j]); } });
+  q.addEventListener("blur", () => setTimeout(close, 120));
+  q.addEventListener("focus", () => { if (hits.length) draw(); });
+
+  $("locBtn").addEventListener("click", () => {
+    if (!navigator.geolocation) return toast("This browser can’t share its location");
+    const b = $("locBtn"); b.classList.add("is-busy");
+    navigator.geolocation.getCurrentPosition((p) => {
+      b.classList.remove("is-busy");
+      const { latitude: la, longitude: lo } = p.coords, [s0, w0, n0, e0] = S.meta.bbox;
+      if (la < s0 || la > n0 || lo < w0 || lo > e0) return toast("You’re outside the mapped part of Bengaluru");
+      const i = Math.floor((la - s0) / S.meta.dlat), j = Math.floor((lo - w0) / S.meta.dlon);
+      selectCell(i * S.ncols + j, false, { fly: true, zoom: 13.4 });
+      toast("Showing the square you’re in");
+    }, () => { b.classList.remove("is-busy"); toast("Location not shared: search for a place instead"); }, { timeout: 10000, maximumAge: 60000 });
+  });
+})();
+
 /* ---------- Tabs, layer, timeline, camera, keyboard ---------- */
 function showTab(name, focus) {
+  if (name !== "sim" && S.guide) endGuide(true);
   document.querySelectorAll(".tab").forEach((b) => {
     const on = b.dataset.tab === name;
     b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1;
@@ -881,6 +1306,7 @@ function showTab(name, focus) {
 }
 function moveInk() {
   const ink = document.querySelector(".tabs__ink"), b = document.querySelector('.tab[aria-selected="true"]');
+  if (ink) ink.style.opacity = b ? 1 : 0;
   if (!ink || !b) return;
   ink.style.width = b.offsetWidth - 12 + "px";
   ink.style.transform = `translateX(${b.offsetLeft + 6}px)`;
@@ -900,8 +1326,9 @@ function setTime(k, announce) {
   if (announce) $("timeLive").textContent = timeText(S.meta.times[k]) + ", " + S.meta.times[k].ist;
 }
 function togglePlay(force) {
-  const on = force != null ? force : !S.playing;
+  const on = force != null ? force : !S.playing, was = !!S.playing;
   clearInterval(S.playing); S.playing = null;
+  if (was && !on && S.cell != null) selectCell(S.cell, true, { refresh: true }); // settle the panel on the last hour
   if (on) S.playing = setInterval(() => setTime((S.k + 1) % S.meta.times.length, false), 350 / S.speed);
   $("playBtn").setAttribute("aria-pressed", on);
   $("playBtn").setAttribute("aria-label", on ? "Pause timeline" : "Play timeline");
@@ -979,13 +1406,9 @@ document.fonts?.ready.then(moveInk);
 // the dock's height keeps the map credits clear of it
 new ResizeObserver(([e]) => document.querySelector(".mapwrap").style.setProperty("--dock-h", e.target.offsetHeight + "px")).observe(document.querySelector(".dock"));
 
-// the simulated-stations note
-$("modeBadge").addEventListener("click", () => {
-  if (!$("modeBadge").classList.contains("sim")) return;
-  const n = $("simNote"), open = n.hidden; n.hidden = !open; $("modeBadge").setAttribute("aria-expanded", open);
-});
-document.addEventListener("click", (e) => { if (!e.target.closest(".chipwrap")) { $("simNote").hidden = true; $("modeBadge").setAttribute("aria-expanded", false); } });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("simNote").hidden) { $("simNote").hidden = true; $("modeBadge").focus(); } });
+// the stations chip opens the simulation guide
+$("modeBadge").addEventListener("click", () => S.meta && (S.guide ? endGuide() : openGuide(0)));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.guide && !e.target.closest("input, select")) endGuide(); });
 
 // every press answers: a soft ripple from the pointer, on buttons, tabs and toggles
 document.addEventListener("pointerdown", (e) => {
@@ -1022,7 +1445,15 @@ $("panel").addEventListener("click", (e) => {
   else if (a === "adv") copyAdv(b.dataset.id, b.dataset.lang);
   else if (a === "filter") loadAlerts(b.dataset.f);
   else if (a === "clearplan") clearPlan();
+  else if (a === "guide") openGuide(b.dataset.step || 0);
+  else if (a === "gnext") guideGo(S.guide.i + 1);
+  else if (a === "gback") guideGo(S.guide.i - 1);
+  else if (a === "gstep") guideGo(+b.dataset.i);
+  else if (a === "gclose") endGuide();
+  else if (a === "gplay") guidePlay();
+  else if (a === "galerts") { endGuide(true); showTab("alerts"); }
 });
+$("panel").addEventListener("change", (e) => { if (e.target.id === "gSt") guideStation(+e.target.value); });
 
 // Arrow keys move the selected square while the map has focus; + and − zoom
 $("map").addEventListener("keydown", (e) => {

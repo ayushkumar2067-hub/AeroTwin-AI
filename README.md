@@ -78,14 +78,34 @@ is in [docs/DESIGN_REVIEW.md](docs/DESIGN_REVIEW.md). The pitch and the demo scr
 | **Overview page** (`/`) | The story: the problem, the method as a sideways-scrolling reel of five steps, a pinned scroll film of Friday's forecast episode arriving hour by hour, the gap in station coverage, the sensor planner, questions. |
 | **Live map, 3D** (`/app.html`) | All 702 squares as columns, each as tall as its PM2.5. The city "rises" on load. Scrub or play 72 hours (24 estimated, 48 forecast) on a timeline that charts the city mean and marks the episode. Switch to a flat view, or from the map to a **satellite** basemap, at any time. Camera presets fly to the whole city, the forecast peak or the picked square; a demo mode orbits and plays. |
 | **Uncertainty layer** | Column height becomes the width of the 90% range: the tallest columns are where the city is blind. |
-| **City card** | The city mean and its AQI band at the chosen hour, and a countdown to the next city-wide episode. |
-| **Location panel** | The estimate, its 90% range, the CPCB AQI band, what drives it (regional, station calibration, roads, local), a 72-hour chart and the schools and clinics in the square. |
+| **How it works guide** (`/app.html#sim`) | A step-by-step tour that drives the map: the regional forecast alone, busy roads alone, the 13 station squares, how one simulated reading is built (a waterfall of its seven ingredients), what the model sees, and the marking: the hidden rules it recovered and a hide-a-station test you can run on any station. Opened from the "Simulated stations" chip. |
+| **Find a place** | Search any school, hospital, clinic or station by name, or share your location, and the map flies to that square. |
+| **City card** | The city mean, its AQI (CPCB PM2.5 sub-index, 24-hour average) and band at the chosen hour, the wind at that hour, and a countdown to the next city-wide episode. |
+| **Location panel** | The estimate, the AQI over the last 24 hours, the worst and cleanest hours ahead with advice for sensitive people, its 90% range, the CPCB AQI band, what drives it (regional, station calibration, roads, local), a 72-hour chart and the schools and clinics in the square. |
 | **Warnings** | A city-wide episode bulletin, then one alert per place, in two tiers, with copy-ready advisories in English and Kannada. |
 | **Sensor planner** | Choose K sensors. Pins drop on the chosen sites, and the uncertainty columns around them fall. Compared side by side with the naive choice. |
 | **Hotspots** | The highest squares, with what drives them and a suggested inspection. |
 | **Model card** | Data provenance, hold-out accuracy against two baselines, interval coverage, forecast error by lead time, fitted parameters, limitations. |
 
 ![The live map's 3D city at the Friday-morning forecast peak](frontend/img/city-3d.webp)
+
+## The simulation, explained
+
+Without an OpenAQ key, the 13 station readings are **simulated**. Everything else (CAMS, weather, roads,
+schools and hospitals) is real. The simulation exists so the model can be marked against a known answer:
+
+1. **Write the answer key first.** Hidden rules, fixed before the model runs: stations read 16% above
+   CAMS, busy roads add up to 73%, a smooth random neighbourhood pattern about 6 km across, a rush-hour
+   rhythm, slow weather swings, sensor noise and 3% missing hours (`backend/stations.py`, `SIM_TRUTH`).
+2. **Make the readings.** At each of the 13 real CPCB station locations, every hour, start from the real
+   CAMS value and apply those rules. `/api/simulation` returns each ingredient, so the app draws the
+   recipe of any reading as a waterfall.
+3. **Hide the key.** The model sees only CAMS, roads, wind and the 13 readings.
+4. **Mark it.** Compare the rules it recovers with the key, and hide each station in turn, predict it from
+   the other 12 and compare (leave-one-station-out).
+
+The live map's **How it works** guide walks through these steps on the map. With a real key the same
+checks run on measured readings, and the answer-key steps drop out of the guide.
 
 ## System architecture
 
@@ -221,7 +241,7 @@ log PM2.5(x, t) = log CAMS(x, t) + b0 + b1 · road(x) + δ(hour) + r(x, t)
 | Scrolling | **Lenis**, a sticky-pinned sideways reel and a pinned scroll film | Smooth scrolling and anchor glides on the overview page; vertical scroll slides the five method steps sideways, then scrubs 19 pre-rendered forecast hours of the live map |
 | Charts | **Chart.js 4** | The 72-hour timeline with its 90% band |
 | Line figure | **Hairline** (MIT) kernel, with a custom figure | An isometric line drawing of the city's squares on the map's loading screen and empty panel, which answers the pointer |
-| Tests | Python **unittest** (17 tests) | Kriging, fitting, alerts, the planner, the API |
+| Tests | Python **unittest** (22 tests) | Kriging, fitting, alerts, the planner, the API |
 | Checks | Headless Chrome via **Playwright** | Screenshot checkpoints of the scroll, layout and visual checks |
 
 Data comes from **Open-Meteo** (Copernicus CAMS air quality and the weather forecast),
@@ -280,7 +300,7 @@ density, and the app shows a banner saying so.
 
 ### API
 
-`GET /api/meta · /api/grid · /api/frames · /api/stations · /api/cell/{id}?k= · /api/alerts?tier= · /api/hotspots · /api/validation`
+`GET /api/meta · /api/grid · /api/frames · /api/stations · /api/cell/{id}?k= · /api/alerts?tier= · /api/hotspots · /api/validation · /api/simulation · /api/search?q=`
 
 `POST /api/plan {k, vuln_emphasis, pollution_emphasis} · POST /api/refresh`
 
@@ -296,7 +316,7 @@ density, and the app shows a banner saying so.
 | `backend/alerts.py` | CPCB PM2.5 sub-index, WARNING/VERIFY alerts, episode detection, hotspots |
 | `backend/optimizer.py` | Greedy exposure-weighted variance-reduction sensor siting |
 | `backend/validation.py` | Leave-one-station-out validation against distance weighting and raw CAMS |
-| `backend/api.py` | FastAPI endpoints and the static front end |
+| `backend/api.py` | FastAPI endpoints (including `/api/simulation` for the guide and `/api/search`) and the static front end |
 | `frontend/index.html` | Overview page: static HTML on the `assets/` design kit, sideways reel, episode scroll film, Lenis |
 | `frontend/img/episode/` | The 19 live-map frames the episode film scrubs through, rendered from the app headless |
 | `frontend/app.html`, `app.js`, `app.css` | The live map: MapLibre 3D, GSAP, Chart.js. The tab, square, hour and basemap are kept in the URL |
