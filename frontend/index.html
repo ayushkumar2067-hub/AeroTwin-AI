@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AeroTwin AI · Hyperlocal air quality for Bengaluru</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <strong>AeroTwin AI</strong>
+    <span class="tag">Predict pollution · Show uncertainty · Close blind spots</span>
+  </div>
+  <div class="status">
+    <span id="modeBadge" class="badge">loading…</span>
+    <span id="issueTime" class="muted"></span>
+    <button id="refreshBtn" class="btn ghost" title="Re-fetch CAMS, weather and OSM data">Refresh data</button>
+  </div>
+</header>
+
+<div id="simBanner" class="banner" hidden>
+  Station readings are <b>simulated</b> on real CAMS, weather and OpenStreetMap inputs because no OpenAQ API key is set.
+  Validation numbers show the pipeline works; they are not evidence of real-world accuracy.
+</div>
+
+<main class="layout">
+  <section class="mapwrap">
+    <div id="map"></div>
+    <div class="mapbar">
+      <div class="seg" role="group" aria-label="Map layer">
+        <button class="segbtn active" data-layer="pm">PM2.5</button>
+        <button class="segbtn" data-layer="unc">Uncertainty</button>
+      </div>
+      <button id="playBtn" class="btn small" aria-label="Play timeline">▶</button>
+      <input id="slider" type="range" min="0" max="71" value="23" aria-label="Time">
+      <div id="timeLabel" class="timelabel"></div>
+    </div>
+    <div id="legend" class="legend"></div>
+  </section>
+
+  <aside class="panel">
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="cell">Location</button>
+      <button class="tab" data-tab="alerts">Warnings</button>
+      <button class="tab" data-tab="plan">Sensor planner</button>
+      <button class="tab" data-tab="hot">Hotspots</button>
+      <button class="tab" data-tab="model">Model card</button>
+    </nav>
+
+    <div class="tabbody" id="tab-cell">
+      <div id="cellEmpty" class="empty">
+        <h3>Click any square on the map</h3>
+        <p>You'll see the estimate, the 90% range, what drives it, and the 72-hour timeline
+           (24 h estimated + 48 h forecast). Faded squares mean the model is less sure.</p>
+        <div id="cityStats" class="stats"></div>
+      </div>
+      <div id="cellBody" hidden></div>
+    </div>
+
+    <div class="tabbody" id="tab-alerts" hidden></div>
+
+    <div class="tabbody" id="tab-plan" hidden>
+      <h3>Where should the next sensors go?</h3>
+      <p class="muted">Ranks sites by how much <b>exposure-weighted uncertainty</b> each removes
+        from the whole city: cells with schools, hospitals and high forecast pollution count more.</p>
+      <label class="field">Sensors to deploy: <b id="kVal">3</b>
+        <input id="kInput" type="range" min="1" max="8" value="3"></label>
+      <label class="field">Weight on schools and hospitals: <b id="vVal">1.0</b>
+        <input id="vInput" type="range" min="0" max="5" step="0.5" value="1"></label>
+      <label class="field">Weight on pollution level: <b id="pVal">1.0</b>
+        <input id="pInput" type="range" min="0" max="3" step="0.5" value="1"></label>
+      <button id="planBtn" class="btn">Plan sensor sites</button>
+      <div id="planOut"></div>
+    </div>
+
+    <div class="tabbody" id="tab-hot" hidden></div>
+    <div class="tabbody" id="tab-model" hidden></div>
+  </aside>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

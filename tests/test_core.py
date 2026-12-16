@@ -1,0 +1,123 @@
+"""Run:  .venv\\Scripts\\python -m unittest discover -s tests -v"""
+import sys
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from backend import alerts, optimizer, sources, validation  # noqa: E402
+from backend.engine import Engine  # noqa: E402
+from backend.spatial import GPModel, wind_unit  # noqa: E402
+
+
+class TestAQI(unittest.TestCase):
+    def test_breakpoints(self):
+        for c, si in [(0, 0), (30, 50), (60, 100), (90, 200), (120, 300), (250, 400), (380, 500), (999, 500)]:
+            self.assertEqual(alerts.pm25_subindex(c), si, c)
+
+    def test_interpolation_inside_band(self):
+        self.assertEqual(alerts.pm25_subindex(45), 75)
+
+    def test_negative_rejected(self):
+        with self.assertRaises(ValueError):
+            alerts.pm25_subindex(-1)
+
+    def test_categories(self):
+        self.assertEqual(alerts.category(50), "Good")
+        self.assertEqual(alerts.category(101), "Moderately polluted")
+        self.assertEqual(alerts.category(450), "Severe")
+
+    def test_windows(self):
+        self.assertEqual(alerts._windows([0, 1, 1, 0, 1]), [(1, 2), (4, 4)])
+
+
+class TestGP(unittest.TestCase):
+    def setUp(self):
+        self.xy = np.array([[0, 0], [5, 0], [0, 5], [5, 5]], float)
+        self.r = np.array([0.2, -0.1, 0.0, 0.3])
+        self.gp = GPModel(ell=4.0, eta=0.01, sigma2=0.05)
+
+    def test_interpolates_at_stations(self):
+        m, v = self.gp.predict(self.xy, self.r, None, self.xy)
+        np.testing.assert_allclose(m, self.r, atol=0.02)
+
+    def test_uncertainty_grows_with_distance(self):
+        _, v = self.gp.predict(self.xy, self.r, None, np.array([[0.2, 0.2], [20, 20]]))
+        self.assertLess(v[0], v[1])
+        self.assertLessEqual(v[1], self.gp.sigma2 * 1.6)
+
+    def test_wind_anisotropy_stretches_along_wind(self):
+        g = GPModel(ell=3.0, aniso=2.5)
+        w = wind_unit(270, 4.0)  # wind from west -> transport toward east
+        a = np.array([[0.0, 0.0]])
+        east, north = np.array([[4.0, 0.0]]), np.array([[0.0, 4.0]])
+        self.assertGreater(g.corr(a, east, w)[0, 0], g.corr(a, north, w)[0, 0])
+
+    def test_calm_is_isotropic(self):
+        self.assertIsNone(wind_unit(90, 0.3))
+
+    def test_fit_selects_candidate(self):
+        rng = np.random.default_rng(0)
+        slices = [(self.xy, rng.normal(0, 0.2, 4), None) for _ in range(10)]
+        g = GPModel().fit(slices)
+        self.assertIn(g.ell, GPModel.ELLS)
+        self.assertTrue(np.isfinite(g.loglik))
+
+
+class TestPipeline(unittest.TestCase):
+    """End-to-end on the committed offline snapshot (no network needed)."""
+
+    @classmethod
+    def setUpClass(cls):
+        raw, prov = sources.load_all(refresh=False, log=lambda *a: None)
+        cls.E = Engine(raw, prov)
+
+    def test_frames_are_ordered_and_finite(self):
+        E = self.E
+        self.assertEqual(E.f_med.shape[1], E.grid.n)
+        for a in (E.f_med, E.f_lo, E.f_hi, E.f_evid):
+            self.assertTrue(np.isfinite(a).all())
+        self.assertTrue((E.f_lo <= E.f_med + 1e-9).all() and (E.f_med <= E.f_hi + 1e-9).all())
+        self.assertTrue((E.f_med > 0).all())
+
+    def test_stale_snapshot_keeps_forecast(self):
+        from backend.stations import now_index
+        times = [f"2026-01-0{d}T{h:02d}:00" for d in range(1, 6) for h in range(24)]
+        self.assertEqual(times[now_index(times, "2026-01-02T05:30:00+00:00")], "2026-01-02T05:00")
+
+    def test_no_future_observations(self):
+        E = self.E
+        self.assertTrue(np.isnan(E.st["obs"][:, E.i0 + 1:]).all())
+
+    def test_forecast_uncertainty_non_decreasing(self):
+        self.assertTrue((np.diff(self.E.sd_h[1:]) >= -1e-12).all())
+
+    def test_loso_beats_regional_and_is_calibrated(self):
+        v = validation.loso(self.E)
+        m = v["models"]
+        self.assertLess(m["AeroTwin (trend + wind-aware GP)"]["mae"], m["Raw CAMS regional"]["mae"])
+        self.assertGreater(v["interval_coverage_90"], 75)
+        self.assertLessEqual(v["interval_coverage_90"], 100)
+
+    def test_planner_beats_naive(self):
+        p = optimizer.plan(self.E, K=3)
+        self.assertEqual(len(p["sites"]), 3)
+        self.assertGreaterEqual(p["ewu_reduction_pct"], p["naive_reduction_pct"])
+        gains = [s["gain_pct"] for s in p["sites"]]
+        self.assertTrue(all(g > 0 for g in gains))
+        self.assertTrue(all(r <= 1.0 + 1e-6 for r in p["sd_ratio_after"]))  # sensors never add uncertainty
+
+    def test_alerts_structure(self):
+        a = alerts.build_alerts(self.E)
+        cells = [x["cell"] for x in a["alerts"]]
+        self.assertEqual(len(cells), len(set(cells)), "one alert per location")
+        for x in a["alerts"][:20]:
+            self.assertIn(x["tier"], ("WARNING", "VERIFY"))
+            self.assertGreater(x["lead_h"], 0)
+            self.assertTrue(x["advisory"]["en"] and x["advisory"]["kn"])
+
+
+if __name__ == "__main__":
+    unittest.main()
