@@ -1,87 +1,401 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-type="software" data-radius="soft" data-ground="sage" data-buttons="pill" data-motion>
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AeroTwin AI · Hyperlocal air quality for Bengaluru</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="/static/style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AeroTwin AI: 1 km air quality forecasts for Bengaluru</title>
+<meta name="description" content="PM2.5 estimates on 702 one-kilometre squares, 48-hour forecasts with their uncertainty, early warnings for schools and hospitals, and a planner for new sensors.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="AeroTwin AI: 1 km air quality forecasts for Bengaluru">
+<meta property="og:description" content="48-hour PM2.5 forecasts on a 1 km grid, with warnings for schools and hospitals.">
+<meta property="og:image" content="share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#ffffff">
+<!-- <link rel="canonical" href="https://[the project's domain]/"> -->
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Reddit+Sans:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/ui/cards.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<link rel="stylesheet" href="assets/icons/icon.css">
+<style>
+:root {
+  --p-bg: #ffffff; --p-surface: #f3f3f3; --p-ink: #232323; --p-muted: #686868;
+  --p-accent: #a1ffcb; --p-accent-ink: #232323; --p-action: #232323; --p-action-ink: #ffffff;
+  --p-inv-bg: #232323; --p-inv-surface: #303030; --p-inv-ink: #ffffff; --p-inv-muted: #a4a4a4;
+  --p-inv-accent: #a1ffcb; --p-inv-accent-ink: #232323; --p-inv-action: #a1ffcb; --p-inv-action-ink: #232323;
+  --font-display: "Reddit Sans", system-ui, sans-serif;
+  --font-text: "Reddit Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 500;
+  --display-tracking: -0.03em;
+  --display-tracking-xl: -0.04em;
+}
+</style>
+<link rel="stylesheet" href="assets/ui/base.css">
+<link rel="stylesheet" href="assets/ui/window/fragment.css">
+<link rel="stylesheet" href="assets/ui/notify/fragment.css">
+<link rel="stylesheet" href="assets/ui/stat/fragment.css">
+<link rel="stylesheet" href="assets/ui/checklist/fragment.css">
+<link rel="stylesheet" href="assets/diagrams/diagram.css">
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="assets/backgrounds/backgrounds.js"></script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="assets/moments/moments.js">
+<link rel="modulepreload" href="assets/moments/lib.js">
+<link rel="modulepreload" href="assets/moments/word-highlight/moment.js">
+<style>
+  /* app-frame (sections-library.md): the warnings list beside the open warning */
+  .app.ui { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); margin-top: var(--s-7); background: var(--u-bg); border: 1px solid var(--u-border); border-radius: var(--u-r); box-shadow: var(--u-shadow); }
+  .app > .app__pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  .app > .app__pane + .app__pane { border-left: 1px solid var(--u-line); }
+  .app > .app__pane > .ui-panel { width: 100%; border: 0; border-radius: 0; box-shadow: none; }
+  .app > .app__pane::after { content: ""; position: absolute; inset: auto 0 0 0; height: 64px; background: linear-gradient(transparent, var(--u-bg)); pointer-events: none; }
+  @media (min-width: 1024px) and (max-width: 1279px) { .app.ui { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); } }
+  @media (max-width: 1023px) {
+    .app.ui { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .app > .app__pane--list { max-height: 252px; }
+    .app > .app__pane--list::after { display: none; }
+    .app .ui-win__side { display: none; }
+    .app .ui-win__body { grid-template-columns: minmax(0, 1fr); }
+    .app > .app__pane + .app__pane { border-left: 0; border-top: 1px solid var(--u-line); }
+  }
+  @media (max-width: 639px) {
+    .app.ui { grid-template-rows: minmax(0, 1fr); }
+    .app > .app__pane--list { display: none; }
+    .app > .app__pane + .app__pane { border-top: 0; }
+  }
+  /* the open warning: the product's own detail view, drawn in the kit's UI tokens */
+  .alert { padding: 20px 24px; display: grid; gap: 14px; align-content: start; font-size: 13px; color: var(--u-ink); }
+  .alert__head { display: flex; align-items: center; gap: 10px; }
+  .alert__title { font-weight: 600; font-size: 15px; }
+  .alert__meta { color: var(--u-muted); }
+  .alert__chip { padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #fdecea; color: #b42318; }
+  .alert__nums { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
+  .alert__peak { font-size: 40px; font-weight: 500; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .alert__peak small { font-size: 13px; font-weight: 400; color: var(--u-muted); letter-spacing: 0; margin-left: 4px; }
+  .alert__chart { width: 100%; height: 120px; display: block; }
+  .alert__chart .band { fill: rgba(11, 94, 60, .14); }
+  .alert__chart .med { fill: none; stroke: var(--u-ink); stroke-width: 2; }
+  .alert__chart .thr { stroke: #b42318; stroke-dasharray: 5 4; stroke-width: 1; }
+  .alert__chart .win { fill: rgba(180, 35, 24, .07); }
+  .alert__adv { background: var(--u-bg-2, #f6f6f6); border-radius: 8px; padding: 10px 12px; line-height: 1.5; }
+  .alert__adv[lang="kn"] { font-size: 13.5px; line-height: 1.65; }
+  .alert__acts { display: flex; gap: 8px; }
+  #method .panel { --p-h: 300px; }
+  #method .dg { position: absolute; inset: 0; }
+  #gap { --accent: #0b7a4b; }
+  @media (min-width: 1024px) { #planner .frame--split { aspect-ratio: 1 / 1; } }
+  @media (max-width: 359px) { .nav:not(.is-open) .nav__bar .nav__actions { display: none; } }
+  @media (max-width: 639px) { #method .panel { --p-h: 178px; } }
+</style>
 </head>
 <body>
-<header class="top">
-  <div class="brand">
-    <strong>AeroTwin AI</strong>
-    <span class="tag">Predict pollution · Show uncertainty · Close blind spots</span>
-  </div>
-  <div class="status">
-    <span id="modeBadge" class="badge">loading…</span>
-    <span id="issueTime" class="muted"></span>
-    <button id="refreshBtn" class="btn ghost" title="Re-fetch CAMS, weather and OSM data">Refresh data</button>
+<!-- type: software (page type software, site-kind software)
+     deal: hero split, nav nav-centre, close close-type, footer footer-columns, rhythm space, buttons pill, mark arc, ground sage
+     palette white-mint-tiles: a white ground and mint accent read as clean air, leaving the warm colours to the PM2.5 scale; type reddit
+     effect: grain-gradient in the planner's frame ([data-visual]); moments: word-highlight in #gap -->
+
+<header class="nav nav--centre">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="#top"><span class="mark" data-mark="arc" aria-hidden="true"></span>AeroTwin AI</a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item"><a class="nav__link" href="#warnings">Warnings</a></div>
+      <div class="nav__item"><a class="nav__link" href="#method">Method</a></div>
+      <div class="nav__item"><a class="nav__link" href="#planner">Planner</a></div>
+      <div class="nav__item"><a class="nav__link" href="#questions">Questions</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="btn btn--primary" href="app.html">See the live map</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
   </div>
 </header>
 
-<div id="simBanner" class="banner" hidden>
-  Station readings are <b>simulated</b> on real CAMS, weather and OpenStreetMap inputs because no OpenAQ API key is set.
-  Validation numbers show the pipeline works; they are not evidence of real-world accuracy.
-</div>
-
-<main class="layout">
-  <section class="mapwrap">
-    <div id="map"></div>
-    <div class="mapbar">
-      <div class="seg" role="group" aria-label="Map layer">
-        <button class="segbtn active" data-layer="pm">PM2.5</button>
-        <button class="segbtn" data-layer="unc">Uncertainty</button>
+<main id="top">
+  <section class="hero hero--split" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text grid hero__grid">
+      <div class="hero__text span-5">
+        <p class="hero__kicker"><span class="dot" aria-hidden="true"></span>Open data: CAMS, CPCB stations and OpenStreetMap</p>
+        <h1 id="hero-h">1 km air quality forecasts for Bengaluru</h1>
+        <p class="hero__lead">AeroTwin AI maps PM2.5 on 702 one-kilometre squares, forecasts 48 hours ahead and shows how sure each number is, so schools and hospitals are warned in time.</p>
+        <div class="btn-row"><a class="btn btn--primary" href="app.html">See the live map<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a><a class="btn btn--secondary" href="#method">Read how it works</a></div>
       </div>
-      <button id="playBtn" class="btn small" aria-label="Play timeline">▶</button>
-      <input id="slider" type="range" min="0" max="71" value="23" aria-label="Time">
-      <div id="timeLabel" class="timelabel"></div>
-    </div>
-    <div id="legend" class="legend"></div>
+      <div class="hero__media span-6 start-7">
+        <img src="img/live-map.webp" srcset="img/live-map-sm.webp 700w, img/live-map.webp 1400w" sizes="(max-width: 1023px) calc(100vw - 48px), 628px" alt="The AeroTwin AI live map: Bengaluru's 1 km PM2.5 grid for Friday 00:30, beside one square's 72-hour forecast and its 45 schools and clinics" style="--ly-pos: 0% 0%" width="1400" height="1596" fetchpriority="high" data-source="client" data-subject="the product's own map screen">
+        <div class="ly-float">
+          <div class="ly-float__row"><span class="ly-live">Warning</span><span>Fri 06:30</span></div>
+          <div class="ly-float__title">Heart lung clinic and 44 more sites, peak 120 µg/m³</div>
+        </div>
+      </div>
+    </div></div>
   </section>
 
-  <aside class="panel">
-    <nav class="tabs" role="tablist">
-      <button class="tab active" data-tab="cell">Location</button>
-      <button class="tab" data-tab="alerts">Warnings</button>
-      <button class="tab" data-tab="plan">Sensor planner</button>
-      <button class="tab" data-tab="hot">Hotspots</button>
-      <button class="tab" data-tab="model">Model card</button>
-    </nav>
-
-    <div class="tabbody" id="tab-cell">
-      <div id="cellEmpty" class="empty">
-        <h3>Click any square on the map</h3>
-        <p>You'll see the estimate, the 90% range, what drives it, and the 72-hour timeline
-           (24 h estimated + 48 h forecast). Faded squares mean the model is less sure.</p>
-        <div id="cityStats" class="stats"></div>
+  <section class="section" id="warnings" aria-labelledby="warnings-h">
+    <div class="wrap">
+      <div class="grid grid--top">
+        <h2 class="span-5" id="warnings-h">Warnings for the schools and hospitals in the way</h2>
+        <p class="span-6 start-7">Each warning names the sites, the hours and the 90% range, with an advisory in English and Kannada. Where evidence is thin, it asks for a check first. <a class="link" href="app.html#alerts">Open the warnings</a></p>
       </div>
-      <div id="cellBody" hidden></div>
+      <div class="ui app fill" role="img" aria-label="The warnings list for Friday 18 December beside one open warning: Heart lung clinic and 44 more sites, 06:30 to 08:30, peak 120 µg/m³, with its advisory in English and Kannada" data-ui-pause-host>
+        <div class="app__pane app__pane--list">
+          <div class="ui ui-panel ui-win" data-ui="window" data-open="Queued" data-work="Checking" data-done="Sent">
+            <div class="ui-win__bar">
+              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="ui-win__crumb">Warnings <i>/</i> <b>Fri 18 Dec</b></span>
+              <span class="ui-spacer"></span>
+              <span class="ui-win__search" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><span class="ui-win__ph">Search</span><span class="ui-kbd">/</span></span>
+            </div>
+            <div class="ui-win__body">
+              <nav class="ui-win__side" aria-hidden="true">
+                <span class="ui-win__nav is-on"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3"/></svg>Warnings<em>114</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>Verify<em>435</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg>Sent</span>
+                <span class="ui-win__label">Sites</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>Schools</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>Hospitals</span>
+              </nav>
+              <div class="ui-win__main">
+                <div class="ui-win__cols" aria-hidden="true"><span>Site</span><span>Window</span><span>Status</span><span>Peak</span></div>
+                <ul class="ui-win__rows">
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">HL</span><span class="ui-win__who">Heart lung clinic</span><span class="ui-win__sub">06:30 to 08:30 · 44 more sites</span><span class="ui-win__st is-you" data-st>Warning</span><span class="ui-win__age">120</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">VP</span><span class="ui-win__who">Vasavi Polytechnic College</span><span class="ui-win__sub">06:30 to 07:30 · 40 more sites</span><span class="ui-win__st is-you" data-st>Warning</span><span class="ui-win__age">115</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">DH</span><span class="ui-win__who">Diacon Hospital</span><span class="ui-win__sub">06:30 to 08:30 · 35 more sites</span><span class="ui-win__st is-you" data-st>Warning</span><span class="ui-win__age">119</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">MN</span><span class="ui-win__who">Manipal Northside Hospital</span><span class="ui-win__sub">06:30 to 08:30 · 34 more sites</span><span class="ui-win__st is-you" data-st>Warning</span><span class="ui-win__age">116</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">JH</span><span class="ui-win__who">Jayanagar Heart Centre</span><span class="ui-win__sub">06:30 to 08:30 · 23 more sites</span><span class="ui-win__st is-you" data-st>Warning</span><span class="ui-win__age">117</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">SC</span><span class="ui-win__who">South City Hospital</span><span class="ui-win__sub">06:30 to 08:30 · 21 more sites</span><span class="ui-win__st is-you" data-st>Warning</span><span class="ui-win__age">122</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">NS</span><span class="ui-win__who">Niveditha School</span><span class="ui-win__sub">Thu 18:30 to Fri 06:30 · 28 more</span><span class="ui-win__st" data-st>Verify</span><span class="ui-win__age">88</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">EH</span><span class="ui-win__who">ESI Hospital</span><span class="ui-win__sub">Thu 19:30 to Fri 06:30 · 24 more</span><span class="ui-win__st" data-st>Verify</span><span class="ui-win__age">88</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">SV</span><span class="ui-win__who">Saraswati Vidya Mandir</span><span class="ui-win__sub">Thu 19:30 to Fri 06:30 · 23 more</span><span class="ui-win__st" data-st>Verify</span><span class="ui-win__age">86</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">KE</span><span class="ui-win__who">Kapila Eye Clinic</span><span class="ui-win__sub">Thu 19:30 to Fri 06:30 · 27 more</span><span class="ui-win__st" data-st>Verify</span><span class="ui-win__age">83</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="app__pane app__pane--open">
+          <div class="ui ui-panel alert">
+            <div class="alert__head"><span class="alert__chip">Warning</span><span class="alert__title">Heart lung clinic and 44 more sites</span></div>
+            <div class="alert__meta">Fri 18 Dec, 06:30 to 08:30 IST · in 42 hours · low local evidence</div>
+            <div class="alert__nums">
+              <span class="alert__peak">120<small>µg/m³ peak</small></span>
+              <span>90% range <b>80 to 179</b></span>
+              <span>Standard <b>60</b></span>
+            </div>
+            <svg class="alert__chart" viewBox="0 0 480 120" preserveAspectRatio="none" aria-hidden="true">
+              <rect class="win" x="402" y="0" width="16" height="120"/>
+              <path class="band" d="M0 92 L60 84 L120 88 L180 82 L240 86 L300 74 L340 66 L370 52 L395 30 L408 8 L420 26 L440 70 L480 82 L480 98 L440 92 L420 64 L408 46 L395 62 L370 76 L340 84 L300 90 L240 98 L180 96 L120 100 L60 98 L0 104 Z"/>
+              <path class="med" d="M0 98 L60 91 L120 94 L180 89 L240 92 L300 82 L340 75 L370 64 L395 46 L408 28 L420 45 L440 81 L480 90"/>
+              <line class="thr" x1="0" y1="70" x2="480" y2="70"/>
+            </svg>
+            <p class="alert__adv">AeroTwin advisory: PM2.5 near your school is forecast to exceed the 24-h national standard (60 µg/m³) from Fri 18 Dec, 06:30 IST to 08:30 IST, peaking near 120 µg/m³ (90% range 80 to 179). Please review strenuous outdoor activities in this window. This is a forecast, not a measurement.</p>
+            <p class="alert__adv" lang="kn">ಏರೋಟ್ವಿನ್ ಸೂಚನೆ: Fri 18 Dec, 06:30 IST ರಿಂದ 08:30 IST ವರೆಗೆ ನಿಮ್ಮ ಸಮೀಪ PM2.5 ಮಟ್ಟ ರಾಷ್ಟ್ರೀಯ ಮಿತಿಯನ್ನು ಮೀರುವ ಸಾಧ್ಯತೆ ಇದೆ (ಗರಿಷ್ಠ ಸುಮಾರು 120). ಈ ಸಮಯದಲ್ಲಿ ಹೊರಾಂಗಣ ಕಠಿಣ ಚಟುವಟಿಕೆಗಳನ್ನು ಮರುಪರಿಶೀಲಿಸಿ. ಇದು ಮುನ್ಸೂಚನೆ, ಅಳತೆ ಅಲ್ಲ.</p>
+            <div class="alert__acts"><span class="ui-btn ui-btn--sm">Copy advisory</span><span class="ui-btn ui-btn--sm" lang="kn">ಕನ್ನಡ</span><span class="ui-btn ui-btn--sm">Show on map</span></div>
+          </div>
+        </div>
+      </div>
     </div>
+  </section>
 
-    <div class="tabbody" id="tab-alerts" hidden></div>
-
-    <div class="tabbody" id="tab-plan" hidden>
-      <h3>Where should the next sensors go?</h3>
-      <p class="muted">Ranks sites by how much <b>exposure-weighted uncertainty</b> each removes
-        from the whole city: cells with schools, hospitals and high forecast pollution count more.</p>
-      <label class="field">Sensors to deploy: <b id="kVal">3</b>
-        <input id="kInput" type="range" min="1" max="8" value="3"></label>
-      <label class="field">Weight on schools and hospitals: <b id="vVal">1.0</b>
-        <input id="vInput" type="range" min="0" max="5" step="0.5" value="1"></label>
-      <label class="field">Weight on pollution level: <b id="pVal">1.0</b>
-        <input id="pInput" type="range" min="0" max="3" step="0.5" value="1"></label>
-      <button id="planBtn" class="btn">Plan sensor sites</button>
-      <div id="planOut"></div>
+  <section class="section g2" id="method" aria-labelledby="method-h">
+    <div class="wrap">
+      <div class="group">
+        <div class="section-head">
+          <h2 id="method-h">How AeroTwin AI builds each square. <span class="muted">Four steps, all on open data.</span></h2>
+        </div>
+        <div class="grid">
+          <article class="card card--row card--open span-6">
+            <h3>Corrects CAMS with station readings</h3>
+            <p>The regional CAMS forecast, about 45 km across, is pulled toward 13 CPCB stations and local road density.</p>
+            <div class="panel" data-ui-loop>
+              <div class="dg" data-diagram='{"layout":"bowtie","alt":"CAMS forecasts, CPCB stations and OpenStreetMap roads go into the AeroTwin model, which makes the 1 km map, the warnings and the sensor plan.","sources":[{"label":"CAMS","icon":"ui:cloud","sub":"45 km grid"},{"label":"CPCB stations","icon":"ui:radio-tower","sub":"13 sites"},{"label":"OpenStreetMap","icon":"ui:map","sub":"Roads, schools"}],"core":{"label":"AeroTwin model","icon":"ui:layers"},"targets":[{"label":"1 km map","icon":"ui:grid-3x3","sub":"702 squares"},{"label":"Warnings","icon":"ui:bell-ring","sub":"48 h ahead"},{"label":"Sensor plan","icon":"ui:map-pin","sub":"Next sites"}]}'></div>
+            </div>
+          </article>
+          <article class="card card--row card--open span-6">
+            <h3>Marks the squares it is unsure about</h3>
+            <p>A wind-aware Gaussian process gives every square a 90% range; squares far from any station fade on the map.</p>
+            <div class="panel">
+              <div class="stage stage--fade-b"><div class="at-rise fit to-edge" style="--fit-max:400px;--ax:max(24px, 50% - 200px);--ay:56px;--ay-sm:56px">
+                <div class="ui ui-panel ui-stat" data-ui="stat" data-from="74" data-to="82" data-suffix="%" data-ui-opts='{"fill":true}'>
+                  <div class="ui-stat__head">
+                    <div class="ui-stat__top">
+                      <span class="ui-stat__label">Squares with little station evidence</span>
+                      <span class="ui-stat__range">Now</span>
+                    </div>
+                    <div class="ui-stat__line">
+                      <span class="ui-stat__num" data-stat-num>82%</span>
+                      <span class="ui-stat__sub">of 702 squares</span>
+                    </div>
+                  </div>
+                  <div class="ui-stat__chart">
+                    <svg class="ui-stat__svg" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true">
+                      <path class="ui-stat__grid" d="M0 30.5H400M0 60.5H400M0 90.5H400"/>
+                      <path class="ui-stat__cover" fill-rule="evenodd" d=""/>
+                      <g class="ui-stat__bars"><rect rx="3" x="0.00" y="30" width="21.14" height="90"/><rect rx="3" x="29.14" y="31" width="21.14" height="89"/><rect rx="3" x="58.29" y="30" width="21.14" height="90"/><rect rx="3" x="87.43" y="29" width="21.14" height="91"/><rect rx="3" x="116.57" y="30" width="21.14" height="90"/><rect rx="3" x="145.71" y="29" width="21.14" height="91"/><rect rx="3" x="174.86" y="28" width="21.14" height="92"/><rect rx="3" x="204.00" y="24" width="21.14" height="96"/><rect rx="3" x="233.14" y="20" width="21.14" height="100"/><rect rx="3" x="262.29" y="16" width="21.14" height="104"/><rect rx="3" x="291.43" y="13" width="21.14" height="107"/><rect rx="3" x="320.57" y="10" width="21.14" height="110"/><rect rx="3" x="349.71" y="8" width="21.14" height="112"/><rect rx="3" x="378.86" y="6" width="21.14" height="114"/></g>
+                    </svg>
+                    <div class="ui-stat__axis" aria-hidden="true"><span>−24 h</span><span>Now</span><span>+48 h</span></div>
+                  </div>
+                </div>
+              </div></div>
+            </div>
+          </article>
+        </div>
+      </div>
+      <div class="grid">
+        <article class="card card--row card--open span-6">
+          <h3>Forecasts 48 hours ahead</h3>
+          <p>Local corrections fade over a fitted 15 hours, and each range widens with lead time, as a backtest measured.</p>
+          <div class="panel">
+            <div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:400px;--ax:max(24px, 50% - 200px);--ay:calc(100% - 200px);--ay-sm:calc(100% - 180px)">
+              <div class="ui ui-notify" data-ui="notify">
+                <ul class="ui-notify__list" data-notify-list>
+                  <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3"/></svg></span><span class="ui-note__text"><span class="ui-note__title">City-wide episode<time>in 41 h</time></span><span class="ui-note__body">Fri 05:30 to 08:30, most squares above 60</span></span><span class="ui-btn ui-btn--sm ui-note__btn">Open</span></li>
+                  <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M3 3h10v7H8l-3 3v-3H3z"/></svg></span><span class="ui-note__text"><span class="ui-note__title">114 warnings issued<time>now</time></span><span class="ui-note__body">Covering 3,561 schools and health sites</span></span></li>
+                  <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg></span><span class="ui-note__text"><span class="ui-note__title">435 verify requests<time>now</time></span><span class="ui-note__body">Possible, but evidence is weak</span></span></li>
+                </ul>
+              </div>
+            </div></div>
+          </div>
+        </article>
+        <article class="card card--row card--open span-6">
+          <h3>Tests the map against hidden stations</h3>
+          <p>Each station is left out in turn and predicted from the rest, then compared with two simpler methods.</p>
+          <div class="panel">
+            <div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:400px;--ax:max(24px, 50% - 200px);--ay:calc(100% - 200px);--ay-sm:calc(100% - 180px)">
+              <div class="ui ui-panel ui-checks" data-ui="checklist">
+                <div class="ui-checks__head">
+                  <div class="ui-title">Hold-out test, mean error</div>
+                  <span class="ui-spacer"></span>
+                  <div class="ui-meta" data-checks-count>4 of 4</div>
+                </div>
+                <div class="ui-checks__bar"><i data-checks-bar style="--k:1"></i></div>
+                <ul class="ui-checks__list">
+                  <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">AeroTwin AI: 5.9 µg/m³</span></li>
+                  <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Distance weighting: 6.7 µg/m³</span></li>
+                  <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Raw CAMS: 8.3 µg/m³</span></li>
+                  <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">90% ranges held 88% of values</span></li>
+                </ul>
+              </div>
+            </div></div>
+          </div>
+        </article>
+      </div>
     </div>
+  </section>
 
-    <div class="tabbody" id="tab-hot" hidden></div>
-    <div class="tabbody" id="tab-model" hidden></div>
-  </aside>
+  <section class="section statement" id="gap" data-moment="word-highlight" aria-label="The gap">
+    <div class="wrap">
+      <p class="t-label">The gap</p>
+      <p class="mo-wh__text">Thirteen stations watch 702 square kilometres of Bengaluru. In four of every five squares no station is close enough to check the number, so each estimate on the map carries its own <strong>range</strong>.</p>
+    </div>
+  </section>
+
+  <section class="section" id="planner" aria-labelledby="planner-h">
+    <div class="wrap">
+      <div class="grid grid--top">
+        <div class="span-5 stack-6">
+          <h2 id="planner-h">Puts new sensors where the model knows least</h2>
+          <p class="t-lead">The planner ranks sites by how much uncertainty each removes where people are most exposed. In today’s run, three sensors cut blind-spot risk by 10.4%; the three most polluted squares cut it by 2.0%.</p>
+          <ul class="stack-2 muted">
+            <li><span data-assumed>₹60,000</span> a sensor, an assumption you can edit</li>
+            <li>Schools and hospitals weighted up to five times</li>
+            <li>Sites at least 2 km apart</li>
+          </ul>
+          <p><a class="link" href="app.html#plan">Try the sensor planner</a></p>
+        </div>
+        <div class="frame frame--split span-6 start-7" data-visual data-fx="grain-gradient" data-fx-seed="7" data-fx-params='{"speed":0.25}'>
+          <div class="stage stage--fade-br"><div class="at-corner to-edge" style="--ax:56px;--ay:56px">
+            <div class="ui ui-panel ui-win" data-ui="window" data-open="Queued" data-work="Checking" data-done="Placed">
+              <div class="ui-win__bar">
+                <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="ui-win__crumb">Sensor plan <i>/</i> <b>3 sites</b></span>
+                <span class="ui-spacer"></span>
+              </div>
+              <div class="ui-win__body">
+                <nav class="ui-win__side" aria-hidden="true">
+                  <span class="ui-win__nav is-on"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M8 14s4.5-4.2 4.5-7.5a4.5 4.5 0 0 0-9 0C3.5 9.8 8 14 8 14z"/><circle cx="8" cy="6.5" r="1.5"/></svg>Sites<em>3</em></span>
+                  <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M2.5 4 6 2.5l4 1.5 3.5-1.5v9.5L10 13.5 6 12l-3.5 1.5z"/></svg>Map</span>
+                  <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M3 13V8M8 13V3M13 13v-7"/></svg>Compare</span>
+                </nav>
+                <div class="ui-win__main">
+                  <div class="ui-win__cols" aria-hidden="true"><span>Site</span><span>Nearby</span><span>Status</span><span>Gain</span></div>
+                  <ul class="ui-win__rows">
+                    <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">1</span><span class="ui-win__who">Site 1</span><span class="ui-win__sub">60 schools, 105 clinics within 1.5 km</span><span class="ui-win__st" data-st>Candidate</span><span class="ui-win__age">−4.7%</span></li>
+                    <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">2</span><span class="ui-win__who">Site 2</span><span class="ui-win__sub">33 schools, 100 clinics within 1.5 km</span><span class="ui-win__st" data-st>Candidate</span><span class="ui-win__age">−2.9%</span></li>
+                    <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">3</span><span class="ui-win__who">Site 3</span><span class="ui-win__sub">41 schools, 43 clinics within 1.5 km</span><span class="ui-win__st" data-st>Candidate</span><span class="ui-win__age">−2.8%</span></li>
+                    <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">×</span><span class="ui-win__who">Most polluted</span><span class="ui-win__sub">The naive plan, for comparison</span><span class="ui-win__st is-done" data-st>Baseline</span><span class="ui-win__age">−2.0%</span></li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="questions" aria-labelledby="questions-h">
+    <div class="wrap">
+      <div class="grid grid--top">
+        <div class="span-5 stack-4">
+          <h2 id="questions-h">Questions</h2>
+          <p class="muted">About the data, the model and what it takes to run.</p>
+          <p><a class="link" href="app.html#model">Read the model card</a></p>
+          <div class="ic-grid ic-grid--mosaic ic-grid--cols-2" role="list" aria-label="What it runs on"><div class="ic-cell" role="listitem"><span class="ic-tile ic-tile--40"><img class="ic ic-40" src="assets/icons/python.svg" alt="" loading="lazy" width="40" height="40"></span><div><div class="ic-cell__name">Python</div><div class="ic-cell__meta">The pipeline and model</div></div></div><div class="ic-cell" role="listitem"><span class="ic-tile ic-tile--40"><img class="ic ic-40" src="assets/icons/numpy.svg" alt="" loading="lazy" width="37" height="40"></span><div><div class="ic-cell__name">NumPy</div><div class="ic-cell__meta">Kriging and forecasts</div></div></div><div class="ic-cell" role="listitem"><span class="ic-tile ic-tile--40"><img class="ic ic-40" src="assets/icons/fastapi-icon.svg" alt="" loading="lazy" width="40" height="40"></span><div><div class="ic-cell__name">FastAPI</div><div class="ic-cell__meta">The map server</div></div></div><div class="ic-cell" role="listitem"><span class="ic-tile ic-tile--40"><img class="ic ic-40" src="assets/icons/openstreetmap.svg" alt="" loading="lazy" width="40" height="40"></span><div><div class="ic-cell__name">OpenStreetMap</div><div class="ic-cell__meta">Roads, schools, hospitals</div></div></div></div>
+        </div>
+        <div class="faq span-6 start-7">
+          <div class="faq__item"><h3>Are the station readings real?</h3><p>Not yet. Without an OpenAQ key the 13 stations are simulated on real CAMS, weather and road data. Add a free key and the same code runs on CPCB readings.</p></div>
+          <div class="faq__item"><h3>Where does the station data come from?</h3><p>CAMS air quality and weather from Open-Meteo, roads, schools and hospitals from OpenStreetMap, and CPCB readings through OpenAQ. All three are free.</p></div>
+          <div class="faq__item"><h3>Is the map the official AQI?</h3><p>No. It shows PM2.5 and an indicative sub-index. The official Indian AQI uses 24-hour averages of at least three pollutants.</p></div>
+          <div class="faq__item"><h3>How sure is a forecast two days out?</h3><p>Less sure, and the map says so: the 90% range widens with lead time, set from a backtest of past runs.</p></div>
+          <div class="faq__item"><h3>What does AeroTwin AI need to run?</h3><p>Python with numpy on one laptop. A refresh takes about two minutes, and a saved snapshot lets it run offline.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
 </main>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<script src="/static/app.js"></script>
+<footer class="footer closing" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--type">
+      <div class="section-head">
+        <h2 id="close-h">Open the live Bengaluru map</h2>
+        <p>It runs on one laptop with free, open data.</p>
+      </div>
+      <a class="btn btn--primary btn--xl btn--wide" href="app.html">See the live map<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo" href="#top"><span class="mark" data-mark="arc" aria-hidden="true"></span>AeroTwin AI</a>
+          <p class="footer__lede">Air quality forecasts for Bengaluru, a kilometre apart.</p>
+        </div>
+        <div class="span-2 footer__col"><h3>Warnings</h3><ul><li><a href="#warnings">For schools</a></li><li><a href="app.html#alerts">All warnings</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Method</h3><ul><li><a href="#method">Four steps</a></li><li><a href="#gap">The gap</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Planner</h3><ul><li><a href="#planner">Sensor plan</a></li><li><a href="app.html#plan">Run a plan</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Questions</h3><ul><li><a href="#questions">The data</a></li><li><a href="app.html#model">Model card</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 AeroTwin AI</span>
+        <div class="socials"></div>
+        <span class="credits">Map data © OpenStreetMap contributors. Product names and logos are trademarks of their owners.</span>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
+<script type="module" src="assets/layout/layout.js"></script>
+<script type="module" src="assets/diagrams/mount.js"></script>
 </body>
 </html>

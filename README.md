@@ -18,7 +18,7 @@ Windows PowerShell, from this folder:
 .\run.ps1
 ```
 
-Then open http://127.0.0.1:8000. The first run creates `.venv` and installs `numpy`, `fastapi` and `uvicorn`.
+Then open http://127.0.0.1:8000 for the overview page, or http://127.0.0.1:8000/app.html for the live map. The first run creates `.venv` and installs `numpy`, `fastapi` and `uvicorn`.
 
 It works **offline**: `data/demo/` holds a snapshot of every input, so the demo runs without Wi-Fi
 (only the basemap tiles need internet). **Refresh data** in the app re-downloads live CAMS, weather and
@@ -76,7 +76,8 @@ Stations (OpenAQ v3 | simulated)─┘        forecast: r decays as exp(−h/τ)
 | `backend/optimizer.py` | Greedy exposure-weighted variance-reduction sensor siting |
 | `backend/validation.py` | Leave-one-station-out validation against IDW and raw CAMS |
 | `backend/api.py` | FastAPI endpoints and static front end |
-| `frontend/` | Leaflet + Chart.js single-page app (no build step) |
+| `frontend/index.html` | Overview page (static HTML on the `assets/` design kit, no build step) |
+| `frontend/app.html`, `app.js`, `app.css` | The live map: Leaflet + Chart.js, no build step; tab, square and hour are kept in the URL |
 
 ## Current results (offline snapshot, 16 Dec 2026, simulated stations)
 

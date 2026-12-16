@@ -3,7 +3,6 @@ import threading
 
 import numpy as np
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -115,9 +114,10 @@ def cell(cell: int, k: int | None = None):
 
 
 @app.get("/api/alerts")
-def alerts(limit: int = 60):
+def alerts(limit: int = 60, tier: str | None = None):
     a = STATE["alerts"]
-    return {"episode": a["episode"], "counts": a["counts"], "alerts": a["alerts"][:limit]}
+    rows = [x for x in a["alerts"] if tier is None or x["tier"] == tier.upper()]
+    return {"episode": a["episode"], "counts": a["counts"], "alerts": rows[:limit]}
 
 
 @app.get("/api/hotspots")
@@ -155,9 +155,5 @@ def refresh():
     return {"ok": True, "provenance": e.prov, "issue_time": e.times[e.i0]}
 
 
-app.mount("/static", StaticFiles(directory=C.FRONTEND_DIR), name="static")
-
-
-@app.get("/")
-def index():
-    return FileResponse(C.FRONTEND_DIR / "index.html")
+# The landing page (index.html), the live map (app.html) and their assets. Mounted last, so /api/* wins.
+app.mount("/", StaticFiles(directory=C.FRONTEND_DIR, html=True), name="site")

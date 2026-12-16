@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Live map · AeroTwin AI, Bengaluru air quality</title>
+  <meta name="description" content="Hourly PM2.5 estimates and 48-hour forecasts on a 1 km grid for Bengaluru, with warnings for schools and hospitals and a sensor planner.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://unpkg.com" crossorigin>
+  <link rel="preconnect" href="https://tile.openstreetmap.org">
+  <link href="https://fonts.googleapis.com/css2?family=Reddit+Sans:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#panel">Skip to the side panel</a>
+
+<header class="top">
+  <a class="brand" href="index.html" aria-label="AeroTwin AI home">
+    <span class="mark" aria-hidden="true"></span>
+    <span class="brand__name">AeroTwin AI</span>
+  </a>
+  <h1 class="top__title">Bengaluru air quality, 1&nbsp;km grid</h1>
+  <div class="status">
+    <span id="modeBadge" class="badge">Loading…</span>
+    <span id="issueTime" class="muted mono"></span>
+    <button id="refreshBtn" class="btn btn--ghost" type="button">Refresh data</button>
+  </div>
+</header>
+
+<div id="simBanner" class="banner" role="note" hidden>
+  <strong>Simulated station readings.</strong>
+  CAMS, weather and OpenStreetMap inputs are real; station values are simulated because no OpenAQ key is set.
+  The accuracy figures show the method works, not how it does on real sensors.
+</div>
+
+<main class="layout">
+  <section class="mapwrap" aria-label="Map">
+    <div id="map" tabindex="0" aria-label="PM2.5 map of Bengaluru. With a square selected, arrow keys move between squares."></div>
+    <div id="legend" class="legend"></div>
+    <div class="mapbar">
+      <div class="seg" role="radiogroup" aria-label="Map layer">
+        <button class="seg__btn is-on" type="button" role="radio" aria-checked="true" data-layer="pm">PM2.5</button>
+        <button class="seg__btn" type="button" role="radio" aria-checked="false" data-layer="unc">Uncertainty</button>
+      </div>
+      <button id="playBtn" class="btn btn--icon" type="button" aria-label="Play timeline" aria-pressed="false">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path class="i-play" d="M4.5 2.8v10.4L13 8z" fill="currentColor"/><path class="i-pause" d="M4 3h3v10H4zM9 3h3v10H9z" fill="currentColor"/></svg>
+      </button>
+      <label class="sr" for="slider">Time</label>
+      <input id="slider" type="range" min="0" max="71" value="23">
+      <output id="timeLabel" class="timelabel" for="slider"></output>
+    </div>
+    <p id="timeLive" class="sr" aria-live="polite"></p>
+  </section>
+
+  <aside class="panel" id="panel" tabindex="-1" aria-label="Details">
+    <div class="tabs" role="tablist" aria-label="Panels">
+      <button class="tab" type="button" role="tab" id="t-cell" aria-controls="tab-cell" data-tab="cell">Location</button>
+      <button class="tab" type="button" role="tab" id="t-alerts" aria-controls="tab-alerts" data-tab="alerts">Warnings</button>
+      <button class="tab" type="button" role="tab" id="t-plan" aria-controls="tab-plan" data-tab="plan">Sensor planner</button>
+      <button class="tab" type="button" role="tab" id="t-hot" aria-controls="tab-hot" data-tab="hot">Hotspots</button>
+      <button class="tab" type="button" role="tab" id="t-model" aria-controls="tab-model" data-tab="model">Model card</button>
+    </div>
+
+    <div class="tabbody" id="tab-cell" role="tabpanel" aria-labelledby="t-cell">
+      <div id="cellEmpty" class="empty">
+        <h2>Pick a square on the map</h2>
+        <p>Each square shows the estimate, its 90% range, what drives it and 72 hours of timeline: 24 estimated, 48 forecast.
+           Faded squares have little station evidence nearby.</p>
+        <p class="muted">On a keyboard, open a place from Warnings or Hotspots, then move with the arrow keys on the map.</p>
+        <div id="cityStats" class="stats"></div>
+      </div>
+      <div id="cellBody" hidden></div>
+    </div>
+
+    <div class="tabbody" id="tab-alerts" role="tabpanel" aria-labelledby="t-alerts" hidden></div>
+
+    <div class="tabbody" id="tab-plan" role="tabpanel" aria-labelledby="t-plan" hidden>
+      <h2>Where should the next sensors go?</h2>
+      <p class="muted">Sites are ranked by how much <b>exposure-weighted uncertainty</b> each removes across the city:
+        squares with schools, hospitals and high forecast pollution count more.</p>
+      <div class="field">
+        <label for="kInput">Sensors to deploy</label><output id="kVal" for="kInput">3</output>
+        <input id="kInput" type="range" min="1" max="8" value="3">
+      </div>
+      <div class="field">
+        <label for="vInput">Weight on schools and hospitals</label><output id="vVal" for="vInput">1.0</output>
+        <input id="vInput" type="range" min="0" max="5" step="0.5" value="1">
+      </div>
+      <div class="field">
+        <label for="pInput">Weight on pollution level</label><output id="pVal" for="pInput">1.0</output>
+        <input id="pInput" type="range" min="0" max="3" step="0.5" value="1">
+      </div>
+      <button id="planBtn" class="btn" type="button">Plan sensor sites</button>
+      <div id="planOut" aria-live="polite"></div>
+    </div>
+
+    <div class="tabbody" id="tab-hot" role="tabpanel" aria-labelledby="t-hot" hidden></div>
+    <div class="tabbody" id="tab-model" role="tabpanel" aria-labelledby="t-model" hidden></div>
+  </aside>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" crossorigin></script>
+<script src="app.js"></script>
+</body>
+</html>
