@@ -20,7 +20,7 @@ Built for **CODE4CLIMATE**, theme *Climate change and urban resilience*, Problem
 [the live map](https://aerotwin-ai-murex.vercel.app/app.html). It runs on live data and moves to a
 new forecast every hour. The stations are simulated, and the map says so.
 
-![The live map in 3D: Bengaluru's 702 squares raised by forecast PM2.5, with one square's 72-hour forecast and its schools and clinics](frontend/img/live-map.webp)
+![The AeroTwin AI live map: Bengaluru's 702 squares in 3D over satellite imagery at the Friday-morning forecast peak, with the city card, the time strip, and one square in Madiwala open in the side panel](docs/img/live-map.jpg)
 
 **In one sentence:** a regional forecast covers Bengaluru in blocks about 45 km across and the city
 has only a handful of stations. A machine-learning model learns from the stations, road density
