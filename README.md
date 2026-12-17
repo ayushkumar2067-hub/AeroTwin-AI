@@ -7,6 +7,10 @@ hospitals in the way of bad air, and tells the city where its next sensors shoul
 Built for **CODE4CLIMATE**, theme *Climate change and urban resilience*, Problem Statement 08:
 *Hyperlocal Air Quality Monitoring, Prediction and Early Warning*.
 
+**Live:** [aerotwin-ai-murex.vercel.app](https://aerotwin-ai-murex.vercel.app) (overview) ·
+[the live map](https://aerotwin-ai-murex.vercel.app/app.html). It runs on live data and moves to a
+new forecast every hour. The stations are simulated, and the map says so.
+
 ![The live map in 3D: Bengaluru's 702 squares raised by forecast PM2.5, with one square's 72-hour forecast and its schools and clinics](frontend/img/live-map.webp)
 
 **In one sentence:** a regional forecast covers Bengaluru in blocks about 45 km across and the city
@@ -439,7 +443,8 @@ $env:OPENAQ_API_KEY = "your-key"; .\run.ps1
 
 ## Deploy it on Vercel
 
-The repository deploys to Vercel as it is, with no build settings:
+The live site, [aerotwin-ai-murex.vercel.app](https://aerotwin-ai-murex.vercel.app), runs this
+repository on Vercel. It deploys as it is, with no build settings:
 
 1. On [vercel.com/new](https://vercel.com/new), import this GitHub repository.
 2. Leave the defaults and press **Deploy**. Vercel finds `app.py` and `requirements.txt` and runs
@@ -450,6 +455,7 @@ How the app behaves there:
 
 - `app.py` is the entrypoint. It is the same app as `backend.api:app`.
 - `vercel.json` gives the function up to 60 seconds and leaves the tests and docs out of it.
+  `.python-version` pins Python 3.12.
 - Vercel's file system is read-only except `/tmp`, so the live-data cache goes there
   (`backend/config.py`). A new instance starts from the committed snapshot and fetches the current
   hour on its first request, which takes a few seconds.
@@ -479,7 +485,7 @@ How the app behaves there:
 
 | Path | Role |
 |---|---|
-| `app.py`, `vercel.json` | Vercel entrypoint and function settings |
+| `app.py`, `vercel.json`, `.python-version` | Vercel entrypoint, function settings and Python version |
 | `backend/sources.py` | API clients, caching, provenance, offline fallback |
 | `backend/grid.py` | 1 km grid, road density, school and hospital weights, CAMS interpolation |
 | `backend/stations.py` | OpenAQ station histories, or the labelled simulation and its answer key |
