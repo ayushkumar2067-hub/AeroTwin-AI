@@ -1,90 +1,115 @@
 # AeroTwin AI
 
-**Hyperlocal air quality for Bengaluru: an estimate for every 1 km square, a 48-hour forecast, an honest
-range on every number, early warnings for schools and hospitals, and a plan for where the city's next
-sensors should go.**
+**Hyperlocal air quality for Bengaluru.** AeroTwin AI estimates PM2.5 for every 1 km square of the
+city, forecasts it 48 hours ahead, puts an honest range on every number, warns the schools and
+hospitals in the way of bad air, and tells the city where its next sensors should go.
 
-Built for the **CODE4CLIMATE** 24-hour hackathon, Problem Statement 08: *Hyperlocal Air Quality
-Monitoring, Prediction and Early Warning*.
+Built for **CODE4CLIMATE**, theme *Climate change and urban resilience*, Problem Statement 08:
+*Hyperlocal Air Quality Monitoring, Prediction and Early Warning*.
 
 ![The live map in 3D: Bengaluru's 702 squares raised by forecast PM2.5, with one square's 72-hour forecast and its schools and clinics](frontend/img/live-map.webp)
+
+**In one sentence:** a regional forecast covers Bengaluru in blocks about 45 km across and the city
+has only a handful of stations. We correct that forecast square by square with the stations, road
+density and wind, we say how sure we are, and we turn that uncertainty into warnings people can
+act on and a ranked list of sensor sites.
 
 ---
 
 ## Contents
 
 1. [The problem](#the-problem)
-2. [The approach](#the-approach)
-3. [What you can do with it](#what-you-can-do-with-it)
-4. [System architecture](#system-architecture)
-5. [The model](#the-model)
-6. [Technology used](#technology-used)
-7. [Results](#results)
-8. [Run it](#run-it)
-9. [Project layout](#project-layout)
-10. [How much AI was used](#how-much-ai-was-used)
-11. [Limitations and next steps](#limitations-and-next-steps)
-12. [Data and attribution](#data-and-attribution)
+2. [How we answer each part of PS 08](#how-we-answer-each-part-of-ps-08)
+3. [The approach](#the-approach)
+4. [What you can do with it](#what-you-can-do-with-it)
+5. [The simulation, explained](#the-simulation-explained)
+6. [System architecture](#system-architecture)
+7. [The model and the algorithms](#the-model-and-the-algorithms)
+8. [Results](#results)
+9. [Where every number comes from](#where-every-number-comes-from)
+10. [Run it](#run-it)
+11. [Deploy it on Vercel](#deploy-it-on-vercel)
+12. [Technology used](#technology-used)
+13. [Project layout](#project-layout)
+14. [Limitations and next steps](#limitations-and-next-steps)
+15. [Data and attribution](#data-and-attribution)
+16. [AI disclosure](#ai-disclosure)
 
 ---
 
 ## The problem
 
-**PS 08: Hyperlocal Air Quality Monitoring, Prediction and Early Warning (Bengaluru).** The brief asks
-for a system that:
+PS 08 asks for a system that:
 
-- estimates air quality at a **neighbourhood scale**, not one number per city;
-- **forecasts** it far enough ahead to act on;
-- issues **early warnings** to the people most exposed; and
-- is judged on being **innovative** and **feasible in real life**.
+- estimates air quality in **areas with no monitor**, at neighbourhood scale;
+- finds **hotspots**;
+- **forecasts** the AQI up to **48 hours** ahead;
+- gives **early warnings** people can act on;
+- combines **environmental, meteorological, mobility and sensor** data; and
+- is **clear, reliable and actionable** for residents and city planners.
 
-The difficulty is the data. Bengaluru has about **13 official CPCB monitoring stations** for some
-**700 km²** of city. In four of every five 1 km squares, no station is close enough to check a
-number. Regional models such as Copernicus CAMS cover the whole city, but at about **45 km**
-resolution, so a busy junction and a park look the same.
+The difficulty is the data. Our study area, central Bengaluru, is **702 km²** (702 squares of 1 km).
+It contains the **13 CPCB continuous monitoring stations** we model. **82%** of the squares (576 of
+702) have little station evidence: the stations explain less than a quarter of what happens there.
+The median square is **3.6 km** from the nearest station, while the model finds that local
+pollution stays correlated over only about **2 km**. The regional forecast, Copernicus **CAMS**,
+covers every square, but on a **0.4° grid (about 45 km)**. One CAMS cell spans about 1,900 of our
+squares, so a busy junction and a park get the same number.
 
-A map that shows one confident colour per square in this situation is misleading. The question we
-set ourselves was: **what can be said honestly about every square, how sure can we be, and what
-should the city do about the squares we cannot see?**
+A map that shows one confident colour per square in that situation is misleading. So we asked:
+**what can honestly be said about every square, how sure can we be, and what should the city do
+about the squares it cannot see?**
+
+## How we answer each part of PS 08
+
+| PS 08 asks for | What AeroTwin AI does | Where to see it |
+|---|---|---|
+| Estimates where there is no monitor | Regression kriging: CAMS, corrected by the 13 stations, road density and the hour of day. Every square gets an estimate and a 90% range | Live map, any square |
+| Hotspots | The highest squares, each with what drives it (regional air, station calibration, roads, local) and a suggested inspection | Hotspots tab |
+| A 48-hour forecast | Hour by hour for 48 hours, with a range that widens by the amount a backtest measured. India's AQI from six pollutants, the CPCB way | Time strip, Location panel |
+| Early warnings | Two tiers from the chance of going above 60 µg/m³: **WARNING** (50% or more) and **VERIFY** (5 to 50%: check with a portable monitor first). Each names the schools and clinics in the square, with advisory text in English and Kannada | Warnings tab |
+| Environmental, meteorological, mobility and sensor data | CAMS air quality (PM2.5, PM10, NO2, O3, CO, SO2); wind speed and direction; OpenStreetMap road density as the traffic proxy; station readings (OpenAQ, or a labelled simulation) | Model tab, data provenance |
+| Clear, reliable, actionable | Uncertain squares fade on the map. Every number has a range and a source. Accuracy is tested against two baselines. A sensor planner turns the blind spots into a plan | Model tab, Sensor planner |
 
 ## The approach
 
-Our answer has five parts. Each runs on open data and in seconds on a laptop.
+Five parts. Each runs on open data, and the whole model builds in under a second on a laptop.
 
 1. **Correct the regional forecast with local evidence.** Start from CAMS. Pull it toward the 13
-   station readings. Add what makes a square different: road density from OpenStreetMap, and the
-   hour of day.
-2. **Attach a range to every square.** A wind-aware Gaussian process gives each square a 90%
-   interval. A square far from any station gets a wide range, and the map fades it, so you see where
-   the city is blind.
-3. **Forecast 48 hours ahead.** The local correction fades over a fitted 15 hours, and the range
-   widens with lead time by the amount a backtest measured.
-4. **Warn with two tiers, not one.** Each alert carries the chance, from the forecast and its range,
-   that PM2.5 goes above the 60 µg/m³ national 24-hour standard. **WARNING** means likely (50% or
-   more); **VERIFY** means possible (5–50%), so send a portable monitor first. The city-wide episode
-   uses the same rule, so a city bulletin and its local warnings always agree. Every alert names the
-   schools and health sites in its square and comes with advisory text in English and Kannada.
+   station readings. Add what makes a square different: its road density from OpenStreetMap, and
+   the hour of day.
+2. **Attach a range to every square.** A Gaussian process gives every square a 90% interval. A
+   square far from any station gets a wide range and fades on the map, so you can see where the
+   city is blind.
+3. **Forecast 48 hours ahead.** The local correction fades with lead time at a rate fitted from the
+   data (τ = 15 h on the snapshot). The range widens by the error a rolling backtest measured, not
+   by a guess.
+4. **Warn in two tiers, not one.** Each alert carries the chance that PM2.5 goes above India's
+   24-hour standard of 60 µg/m³. **WARNING** means likely (50% or more). **VERIFY** means possible
+   (5 to 50%), so a portable monitor should check first. That way the city does not cry wolf where
+   the data is thin. The city-wide episode uses the same rule, so a city bulletin and its local
+   warnings always agree.
 5. **Tell the city where to put its next sensors.** A greedy planner picks the sites that remove
-   the most *exposure-weighted* uncertainty. It removes about 5× more than the naive choice of
-   "put sensors where pollution is highest".
+   the most uncertainty where people are most exposed. On the snapshot, three sensors remove
+   **10.5%** of that uncertainty; the "most polluted squares" rule removes **2.0%**, about 5× less.
 
-The full design review, covering what we kept from the original blueprint, what we changed and why,
-is in [docs/DESIGN_REVIEW.md](docs/DESIGN_REVIEW.md). The pitch and the demo script are in
+The design review, covering what we kept from our original blueprint, what we changed and why, is
+in [docs/DESIGN_REVIEW.md](docs/DESIGN_REVIEW.md). The pitch and the demo script are in
 [docs/PITCH.md](docs/PITCH.md).
 
 ## What you can do with it
 
 | Screen | What you see |
 |---|---|
-| **Overview page** (`/`) | The story: the problem, the method as a sideways-scrolling reel of five steps, a pinned scroll film of Friday's forecast episode arriving hour by hour, the gap in station coverage, the sensor planner, questions. |
-| **Live map, 3D** (`/app.html`) | All 702 squares as columns, each as tall as its PM2.5. The city "rises" on load. Scrub or play 72 hours (24 estimated, 48 forecast) on a timeline that charts the city mean and marks the episode. It opens on a **satellite** basemap; switch to the street map or a flat view at any time. Camera presets fly to the whole city, the forecast peak or the picked square; a demo mode orbits and plays. |
+| **Overview page** (`/`) | The story: the problem, the method as a sideways reel of five steps, a scroll film of Friday's forecast episode arriving hour by hour, the gap in station coverage, the sensor planner, questions. |
+| **Live map, 3D** (`/app.html`) | All 702 squares as columns, each as tall as its PM2.5. Scrub or play 72 hours (24 estimated, 48 forecast) on a time strip that charts the city mean and marks the episode. The map runs on the real clock: a live clock, a "now" marker that moves, and a new forecast every hour. Satellite or street basemap, 3D or flat. |
 | **Uncertainty layer** | Column height becomes the width of the 90% range: the tallest columns are where the city is blind. |
-| **How it works guide** (`/app.html#sim`) | A step-by-step tour that drives the map: the regional forecast alone, busy roads alone, the 13 station squares, how one simulated reading is built (a waterfall of its seven ingredients), what the model sees, and the marking: the hidden rules it recovered and a hide-a-station test you can run on any station. Opened from the "Simulated stations" chip. |
-| **Find a place** | Search any school, hospital, clinic or station by name, or share your location, and the map flies to that square. |
-| **City card** | The city mean, India's AQI (worst of six pollutants, CPCB method) with its main pollutant at the chosen hour, the wind at that hour, and a countdown to the next city-wide episode. |
-| **Location panel** | The estimate, the AQI over the last 24 hours, the worst and cleanest hours ahead with advice for sensitive people, its 90% range, the CPCB AQI band, what drives it (regional, station calibration, roads, local), a 72-hour chart and the schools and clinics in the square. |
-| **Warnings** | A city-wide episode bulletin, then one alert per place, in two tiers, with copy-ready advisories in English and Kannada. |
-| **Sensor planner** | Shows how far every square is from a station, then picks where K new sensors help most. Pick a goal (balanced, children and patients, dirtiest air, biggest gaps) and a number with a live cost. The result: blind-spot risk removed, squares the map is unsure about before and after, schools and hospitals that gain a nearby sensor, a chart of risk removed for 1 to 15 sensors, map pins on masts that rise from their own square, a before/after histogram of uncertainty, a Before/After switch on the map, the comparison with the most-polluted-squares rule, and each site named after a nearby school or hospital. |
+| **How it works guide** (`/app.html#sim`) | A step-by-step tour that drives the map: CAMS alone, busy roads alone, the 13 station squares, how one simulated reading is built (a waterfall of its seven ingredients), what the model sees, and the marking: the hidden rules it recovers and a hide-a-station test you can run on any station. |
+| **Find a place** | Search any school, hospital, clinic, station or area by name, or share your location. |
+| **City card** | The city mean, India's AQI with its main pollutant, the wind, and a countdown to the next city-wide episode. |
+| **Location panel** | The estimate and its 90% range, the AQI over the last 24 hours, the worst and cleanest hours ahead with advice for sensitive people, what drives the number, a 72-hour chart, and the schools and clinics in the square. |
+| **Warnings** | A city-wide episode bulletin, then one alert per place in two tiers, with copy-ready advisories in English and Kannada. |
+| **Sensor planner** | Pick a goal (balanced, children and patients, dirtiest air, biggest gaps) and 1 to 15 sensors. See the sites (named after a nearby school or hospital), the risk removed, the cost, before and after on the map, and the comparison with the "most polluted squares" rule. |
 | **Hotspots** | The highest squares, with what drives them and a suggested inspection. |
 | **Model card** | Data provenance, hold-out accuracy against two baselines, interval coverage, forecast error by lead time, fitted parameters, limitations. |
 
@@ -92,30 +117,33 @@ is in [docs/DESIGN_REVIEW.md](docs/DESIGN_REVIEW.md). The pitch and the demo scr
 
 ## The simulation, explained
 
-Without an OpenAQ key, the 13 station readings are **simulated**. Everything else (CAMS, weather, roads,
-schools and hospitals) is real. The simulation exists so the model can be marked against a known answer:
+OpenAQ's API needs a free key. Without one, the 13 station readings are **simulated**, and the live
+map says so with a "Simulated stations" badge in its header. Everything else is real: the CAMS
+forecast, the weather, the roads, the schools and hospitals, and the place names. We use the
+simulation to mark the model against a known answer:
 
-1. **Write the answer key first.** Hidden rules, fixed before the model runs: stations read 16% above
-   CAMS, busy roads add up to 73%, a smooth random neighbourhood pattern about 6 km across, a rush-hour
-   rhythm, slow weather swings, sensor noise and 3% missing hours (`backend/stations.py`, `SIM_TRUTH`).
-2. **Make the readings.** At each of the 13 real CPCB station locations, every hour, start from the real
-   CAMS value and apply those rules. `/api/simulation` returns each ingredient, so the app draws the
-   recipe of any reading as a waterfall.
+1. **Write the answer key first.** Hidden rules, fixed before the model runs
+   (`backend/stations.py`, `SIM_TRUTH`): stations read 16% above CAMS (b0 = 0.15, and e^0.15 = 1.16),
+   the busiest roads add 73% (b1 = 0.55, and e^0.55 = 1.73), a smooth neighbourhood pattern about
+   6 km across, a rush-hour rhythm, slow weather drift, sensor noise, and 3% missing hours.
+2. **Make the readings.** At each of the 13 real CPCB station locations, every hour, start from the
+   real CAMS value and apply those rules. `/api/simulation` returns each ingredient, so the app can
+   draw the recipe of any reading.
 3. **Hide the key.** The model sees only CAMS, roads, wind and the 13 readings.
-4. **Mark it.** Compare the rules it recovers with the key, and hide each station in turn, predict it from
-   the other 12 and compare (leave-one-station-out).
+4. **Mark it.** Compare the rules it recovers with the key. Then hide each station in turn, predict
+   it from the other 12, and compare (leave-one-station-out).
 
-The live map's **How it works** guide walks through these steps on the map. With a real key the same
-checks run on measured readings, and the answer-key steps drop out of the guide.
+With an OpenAQ key the same code runs on measured CPCB readings, the badge says "Measured
+stations", and the answer-key steps drop out of the guide.
 
 ## System architecture
 
 ```mermaid
 flowchart LR
   subgraph Sources["Open data sources"]
-    CAMS["Open-Meteo Air Quality<br/>Copernicus CAMS PM2.5, ~45 km"]
+    CAMS["Open-Meteo Air Quality<br/>Copernicus CAMS, 0.4° (~45 km)<br/>PM2.5, PM10, NO2, O3, CO, SO2"]
     WX["Open-Meteo Forecast<br/>wind speed and direction"]
-    OSM["OpenStreetMap via Overpass<br/>roads, schools, hospitals, clinics"]
+    OSM["OpenStreetMap via Overpass<br/>roads, schools, hospitals,<br/>clinics, place names"]
     AQ["OpenAQ v3<br/>CPCB station readings<br/>(simulated without a key)"]
   end
 
@@ -128,11 +156,11 @@ flowchart LR
     AL["alerts.py<br/>India's AQI, WARNING / VERIFY,<br/>episodes, hotspots"]
     OPT["optimizer.py<br/>greedy variance-reduction<br/>sensor siting"]
     VAL["validation.py<br/>leave-one-station-out,<br/>baselines"]
-    API["api.py<br/>REST endpoints +<br/>static front end"]
+    API["api.py<br/>REST endpoints,<br/>hourly refresh, static site"]
   end
 
   subgraph Frontend["Browser (no build step)"]
-    LAND["index.html<br/>overview page, sideways reel,<br/>episode scroll film, Lenis"]
+    LAND["index.html<br/>overview page"]
     APP["app.html / app.js<br/>MapLibre GL 3D columns,<br/>GSAP motion, Chart.js"]
   end
 
@@ -169,130 +197,199 @@ sequenceDiagram
   participant E as Engine (in memory)
   U->>B: open /app.html
   B->>A: GET /api/meta, /api/grid, /api/frames
-  A->>E: frames already computed at start-up
+  A->>E: frames computed when the model was built
   E-->>A: 702 squares x 72 hours (median, 90% range, evidence)
   A-->>B: JSON
   B->>B: build 3D columns (MapLibre fill-extrusion, feature-state)
   U->>B: click a square
   B->>A: GET /api/cell/{id}?k=hour
-  A-->>B: drivers, AQI band, 72 h series, sensitive sites
+  A-->>B: drivers, AQI, 72 h series, schools and clinics
   U->>B: Sensor planner, K = 3
   B->>A: POST /api/plan {k, vuln_emphasis, pollution_emphasis}
   A->>E: greedy posterior-variance reduction
-  E-->>A: chosen sites, uncertainty after deployment, naive comparison
-  A-->>B: JSON, then pins drop and columns fall
+  E-->>A: chosen sites, uncertainty after, comparison with the naive rule
+  A-->>B: JSON, then pins rise and columns fall
 ```
 
-### Data refresh and offline mode
+### Live data, every hour
 
 ```mermaid
 flowchart TB
-  START(["Server start"]) --> SNAP{"data/demo snapshot present?"}
-  SNAP -- yes --> LOAD["Load the snapshot<br/>(works with no internet)"]
-  SNAP -- no --> FETCH
-  REFRESH(["Refresh data button<br/>POST /api/refresh"]) --> FETCH["Fetch CAMS, weather and OSM live<br/>(about 2 minutes: Overpass is slow)"]
+  START(["Server start"]) --> LOAD["Load the cache, or the committed<br/>offline snapshot (data/demo)"]
+  LOAD --> FIT["Fit trend, GP and tau,<br/>validate, build 72 frames<br/>(under 1 s)"]
+  FIT --> SERVE["Serve the API"]
+  SERVE --> REQ(["A request arrives"])
+  REQ --> STALE{"Has the hour the model<br/>was issued for passed?"}
+  STALE -- no --> SERVE
+  STALE -- yes --> FETCH["Fetch CAMS and weather live<br/>(a few seconds; roads and<br/>place names stay cached)"]
   FETCH --> KEY{"OPENAQ_API_KEY set?"}
-  KEY -- yes --> REAL["Real CPCB station histories"]
-  KEY -- no --> SIM["Simulated station readings<br/>on the real CAMS field,<br/>with a banner in the app"]
-  LOAD --> FIT
+  KEY -- yes --> REAL["Real station readings"]
+  KEY -- no --> SIM["Simulated readings on the<br/>real CAMS field, labelled"]
   REAL --> FIT
   SIM --> FIT
-  FIT["Fit trend, GP and tau<br/>validate, build 72 frames"] --> SERVE["Serve the API"]
-  SERVE --> HOUR(["Each new hour, a few minutes past"]) --> HOURLY["Fetch CAMS and weather live again<br/>(seconds; roads and places stay cached)"] --> FIT
+  FETCH -. "fetch fails" .-> KEEP["Keep the last data,<br/>try again in 10 minutes"] --> SERVE
 ```
 
-The map runs on the real clock. Once the server is up, it fetches the forecast and the weather again
-a few minutes after each hour starts and rebuilds the model in the background. If a fetch fails it
-keeps the last data and tries again next hour. The page asks `/api/status` every minute and moves
-on to the new hour in place, without a reload. The time strip's "now" marker and the clock beside it
-follow the real time. Set `AEROTWIN_LIVE=0` to stay on the cached data, for example to demo offline.
+The map runs on the real clock. The first request after an hour turns fetches the forecast and the
+weather again and rebuilds the model. Doing it on a request rather than in a background thread
+means it works the same on a laptop and on a serverless host such as Vercel. The page asks
+`/api/status` every minute and moves on to the new hour in place, without reloading. Set
+`AEROTWIN_LIVE=0` to stay on the saved data, for example to demo with no internet.
 
-## The model
+## The model and the algorithms
 
-Everything is modelled in log space, because PM2.5 is positive and its errors are multiplicative.
+Everything is modelled in log space, because PM2.5 is always positive and its errors grow with its
+level.
 
 ```
 log PM2.5(x, t) = log CAMS(x, t) + b0 + b1 · road(x) + δ(hour) + r(x, t)
 ```
 
-- **Trend.** `b0`, `b1` and the hour-of-day profile `δ` come from least squares on the station
-  readings. `road(x)` is OpenStreetMap road length per km², weighted by road class.
-- **Residual field `r`.** This is regression kriging: a Gaussian process with a **Matérn-3/2**
-  kernel. Its length scale is stretched along the wind, because pollution spreads further downwind
-  than across it. Its hyperparameters are fitted by maximising the marginal likelihood.
-- **Range.** The GP's posterior variance gives each square a 90% interval. Back-transforming from
-  log space keeps the interval asymmetric, as real PM2.5 errors are.
-- **Forecast.** Beyond the last reading, the local correction decays as `exp(−h / τ)`, with
-  **τ ≈ 15 h** fitted from the data. The forecast spread at each lead time is taken from a rolling
-  backtest, not assumed.
-- **Evidence.** Each square's evidence score is how much the stations reduce its variance. Squares
-  with little evidence fade on the map and get a wider range, so a forecast there has to be further
-  above the standard before its chance passes 50% and it becomes a **WARNING**.
-- **Sensor siting.** Each candidate site is scored by how much it would reduce the
-  exposure-weighted posterior variance across the city. Each square's weight grows with its
-  schools, hospitals and clinics (hospitals count double) and with its forecast PM2.5, and two
-  sliders set how much each counts. The planner picks greedily, at least 2 km apart, updating the
-  variance after each pick. Variance reduction is submodular, so the greedy choice is near-optimal.
-- **AQI.** The panel shows the CPCB AQI band and the PM2.5 sub-index, using CPCB breakpoints. The
-  official AQI uses 24-hour averages of several pollutants, so the app says this band uses PM2.5
-  alone.
+**1. Trend (least squares).** `b0` (calibration), `b1` (road effect) and the hour-of-day profile `δ`
+are fitted by least squares on the station readings. `road(x)` is a 0–1 index: OpenStreetMap road
+length in the square, weighted by road class and log-compressed, so one flyover does not dominate.
 
-## Technology used
+**2. Residual field (regression kriging).** What the trend misses, `r`, is spread between stations
+by a Gaussian process with a **Matérn-3/2** kernel. The kernel can stretch along the wind, because
+pollution travels further downwind than across it. Its settings (length scale, wind stretch, noise
+share) are chosen from 72 candidates by maximum marginal likelihood. On the snapshot the likelihood
+chose a 2 km length scale and no wind stretch (1.0); we report that rather than force a stretch.
 
-| Layer | Technology | Why |
-|---|---|---|
-| Language | **Python 3**, **JavaScript** (no framework) | Small, readable, no build step to break during a demo |
-| Numerics | **NumPy** | The GP, kriging, fitting and the planner are written directly, about 1,200 lines, with no ML framework |
-| API | **FastAPI** + **Uvicorn** | Typed endpoints, and it serves the static front end too |
-| Map | **MapLibre GL JS 5** with **OpenFreeMap** vector tiles, **Esri World Imagery** for the satellite view | Open source and needs no API key. Draws 702 squares as 3D `fill-extrusion` columns driven by feature-state, with 3D buildings at street zoom; the satellite raster slots in under the labels and columns |
-| Motion | **GSAP 3** | The city rising on load, column height tweens on the timeline, panel entrances, count-ups |
-| Scrolling | **Lenis**, a sticky-pinned sideways reel and a pinned scroll film | Smooth scrolling and anchor glides on the overview page; vertical scroll slides the five method steps sideways, then scrubs 19 pre-rendered forecast hours of the live map |
-| Charts | **Chart.js 4** | The 72-hour timeline with its 90% band |
-| Line figure | **Hairline** (MIT) kernel, with a custom figure | An isometric line drawing of the city's squares on the map's loading screen and empty panel, which answers the pointer |
-| Tests | Python **unittest** (28 tests) | AQI breakpoints, kriging, alerts and their tiers, the planner, the simulation, the API |
-| Checks | Headless Chrome via **Playwright** | Screenshot checkpoints of the scroll, layout and visual checks |
+**3. Range.** The GP's posterior variance gives each square a 90% interval (±1.645 standard
+deviations in log space). Turning it back from log space keeps the interval lopsided, as real
+PM2.5 errors are: more room above than below.
 
-Data comes from **Open-Meteo** (Copernicus CAMS air quality and the weather forecast),
-**OpenStreetMap** (Overpass API) and **OpenAQ v3** (optional, for real station data).
+**4. Forecast (48 h).** Past the last reading, the local correction fades as `exp(−h / τ)`. τ is
+fitted to the station residuals: their correlation from one hour to the next, at lags of 1 to 24
+hours, is matched to `exp(−lag / τ)` (15 h on the snapshot). The spread at
+each lead time comes from a rolling backtest: forecasts issued every 6 hours over the past days,
+using only data available at the time, scored against what the stations later read.
+
+**5. Evidence.** A square's evidence is the share of its local variance the stations explain. Below
+25% it counts as "little station evidence": it fades on the map, and its wider range means its
+forecast has to be further above the standard before the chance passes 50%.
+
+**6. Warnings.** For each square with a school, hospital or clinic, and each forecast hour, the
+chance of exceeding the standard is Φ((ln median − ln 60) / σ), from the forecast and its log-space
+spread σ. A chance of 50% or more is a WARNING; 5 to 50% is a VERIFY. A city episode is two or more forecast
+hours in a row when at least half of all squares are likely (50% or more) above the standard.
+
+**7. AQI (CPCB).** India's AQI is the highest sub-index of six pollutants: PM2.5 from this model and
+PM10, NO2 and SO2 from CAMS (24-hour averages), O3 and CO from CAMS (8-hour averages), using the
+CPCB National AQI breakpoints. CPCB needs at least three pollutants, one of them PM2.5 or PM10;
+when the data has fewer, the app says the AQI is incomplete.
+
+**8. Sensor siting (greedy).** Each square gets a weight: 1, plus its schools (1 each) and
+hospitals and clinics (2 each), times its forecast PM2.5 relative to 60. Two sliders set how much
+each part counts. The planner adds one site at a time, always the one that most reduces the
+weighted sum of posterior variances, keeping sites at least 2 km apart, and updates the variances
+after each pick. Variance reduction of this kind is close to submodular, which is why picking
+greedily works well here.
 
 ## Results
 
-From the offline snapshot of 16 Dec 2026, using **simulated** stations:
+All figures below come from the committed offline snapshot: CAMS and weather retrieved on
+**16 Dec 2026 at 06:59 UTC**, forecast issued for **11:30 IST**, with **simulated** stations. Run
+`python -m backend.report` to reproduce every one of them.
 
 | Check | AeroTwin AI | Baselines |
 |---|---|---|
-| Hide-a-station error (MAE, µg/m³) | **5.8** | distance weighting 6.7 · raw CAMS 8.3 |
-| 90% interval coverage | **86.5%** | target 90% |
-| Forecast MAE at 1–6 h / 25–48 h | **4.3 / 6.5** | persistence 11.6 / 18.6 · CAMS 11.9 / 10.2 |
-| Uncertainty removed by 3 new sensors | **10.5%** | naive "most polluted" choice 2.0% (about 5× less) |
+| Hide-a-station error, MAE (303 predictions) | **5.8 µg/m³** | distance weighting 6.7 · raw CAMS 8.3 |
+| 90% range contains the hidden reading | **86.5%** | target 90% |
+| Uncertainty removed by 3 new sensors | **10.5%** | "most polluted squares" rule 2.0% (5.2× less) |
+| Uncertainty removed by 15 new sensors | **33.9%** | "most polluted squares" rule 16.6% |
 
-These numbers come from **simulated** station data. They show the pipeline works end to end; they
-are not real-world accuracy. With `OPENAQ_API_KEY` set, the same code reports real numbers.
+**Forecast error by lead time** (MAE, µg/m³, rolling backtest):
 
-### Accuracy check against real readings (16 Dec 2026)
+| Lead time | AeroTwin AI | Persistence (last reading) | CAMS alone | Predictions |
+|---|---|---|---|---|
+| 1–6 h | **4.3** | 11.6 | 11.9 | 1,205 |
+| 7–12 h | **5.9** | 20.7 | 12.3 | 1,128 |
+| 13–24 h | **6.4** | 19.5 | 11.8 | 2,031 |
+| 25–48 h | **6.5** | 18.6 | 10.2 | 3,144 |
 
-The stations here are simulated, so we checked the numbers against public, measured city averages
-for the same evening. Those sites (IQAir, aqi.in) mix CPCB and low-cost sensors and report the US AQI
-scale, so this is a sanity check, not a validation.
+**Did the model recover the hidden rules?**
 
-| Time (IST) | Real city average PM2.5 | Simulated stations | AeroTwin map | CAMS alone |
+| Rule | True value (answer key) | Recovered |
+|---|---|---|
+| Stations above CAMS (b0) | 0.15, so +16.2% | 0.152, so +16.4% |
+| Busiest roads (b1) | 0.55, so +73.3% | 0.373, so +45.2% |
+| Neighbourhood pattern size | 6 km | 2 km |
+
+The calibration is recovered almost exactly. The road effect is underestimated by about a third.
+13 stations spread across only part of the road range (two of them sit at road index 0), so the
+road effect is the least certain number in the model. These come from **simulated** stations. They
+show that the pipeline works end to end. They are not real-world accuracy. With an OpenAQ key, the
+same code reports the same checks on measured readings.
+
+### A one-off check against measured readings (16 Dec 2026 evening)
+
+The stations are simulated, so on the evening of 16 Dec we compared the live app with public,
+measured city averages for the same hours. These sites (IQAir, aqi.in) mix CPCB and low-cost
+sensors and show live values only, so this check cannot be rerun from the snapshot. It is a sanity
+check, not a validation.
+
+| Time (IST) | Measured city average PM2.5 | Simulated stations | AeroTwin map | CAMS alone |
 |---|---|---|---|---|
 | 17:30 | about 27 (aqi.in's daily low, US AQI 84) | 29.8 | 26.8 | 21.9 |
 | 19:30 | 41.5 (IQAir) to 46 (aqi.in) | 36.1 | 33.3 | 25.7 |
 
 In the afternoon the map matched. In the evening it read about 20% low, and CAMS alone about 40%
 low. So the station correction does real work, and the evening rise is still under-forecast.
-One evening is too little evidence to re-tune the simulation; a free OpenAQ key replaces it with
-measured CPCB readings.
 
-### India's AQI, computed the CPCB way
+The snapshot holds PM2.5 and PM10 only, so its AQI (47, Good, set by PM2.5) is marked incomplete.
+The live data that evening also carried the gases, and the full AQI was 106 (Moderately polluted),
+set by ozone. CAMS ozone tends to run high over South Asia, so we treat that figure with care.
 
-The AQI is the highest sub-index of PM2.5 (this model, 24-hour average) and PM10, NO2, SO2 (CAMS,
-24 hours), O3 and CO (CAMS, 8 hours), with the CPCB National AQI breakpoints. CPCB needs at least three
-pollutants, one of them PM2.5 or PM10; with PM only (the offline snapshot) the app says the AQI is
-incomplete. On 16 Dec 2026 the PM2.5-only figure was 47 (Good), while the full AQI was 106 (Moderately
-polluted), set by ozone. The Model tab shows every sub-index. The gases are regional (about 45 km),
-and CAMS ozone tends to run high over South Asia.
+## Where every number comes from
+
+Every figure in this README, on the overview page and in the pitch is in one of three groups.
+
+**1. Computed by our code from the committed snapshot.** `python -m backend.report` prints all of
+them, reading only `data/demo/`, so anyone gets the same values.
+
+| Number | Value | Report section |
+|---|---|---|
+| Squares, study area | 702 squares, 702 km² | Grid and coverage |
+| Stations | 13 | Grid and coverage |
+| Schools, hospitals and clinics mapped | 3,561 | Grid and coverage |
+| Squares with little station evidence | 576 of 702 (82%) | Grid and coverage |
+| Median distance to a station | 3.6 km | Grid and coverage |
+| One CAMS cell in 1 km squares | about 1,900 | Grid and coverage |
+| Correlation length | 2 km | Fitted model |
+| τ (how fast the local correction fades) | 15 h | Fitted model |
+| b0, b1 and their true values | see the table above | Fitted model |
+| Hide-a-station MAE, coverage | 5.8 / 6.7 / 8.3, 86.5% | Hide-a-station test |
+| Forecast MAE by lead time | see the table above | Forecast backtest |
+| Planner, 3 and 15 sensors | 10.5% vs 2.0%; 33.9% vs 16.6% | Sensor planner |
+| Episode and its peak | Fri 18 Dec, 05:30–08:30 IST; city mean peak 99.9 µg/m³ at 07:30 | Warnings and AQI |
+| PM2.5-only AQI on the snapshot | 47 (Good) | Warnings and AQI |
+
+**2. Set by us, as assumptions or design choices.** They live in `backend/config.py` and
+`backend/stations.py`, and each one says so there.
+
+| Number | Value | Why |
+|---|---|---|
+| Square size | 1 km | Neighbourhood scale, and small enough to tell a junction from a park |
+| Hours shown | 24 past, 48 ahead | 24 h is needed for India's 24-hour AQI; 48 h is what PS 08 asks for |
+| Range | 90% (z = 1.645) | A common choice for a forecast interval |
+| WARNING / VERIFY | 50% or more / 5–50% | Act when exceeding is likely; check first when it is only possible |
+| Sensor spacing | at least 2 km | About the correlation length, so two sensors don't measure the same air |
+| Hospital weight | 2× a school | Patients are more sensitive to PM2.5 |
+| Sensor cost | ₹60,000 each, installed | Our planning **assumption** for a calibrated low-cost PM2.5 node; edit it in `config.py` |
+| Simulation answer key | `SIM_TRUTH` | Chosen to be realistic, and fixed before the model runs |
+| Station coordinates | 13 CPCB stations | From public listings; **approximate**, to verify against CPCB |
+
+**3. From outside sources.**
+
+| Number | Value | Source |
+|---|---|---|
+| India's 24-hour PM2.5 standard | 60 µg/m³ | National Ambient Air Quality Standards, CPCB notification of 18 Nov 2009 |
+| AQI breakpoints and the three-pollutant rule | PM2.5 sub-index: 0–30 Good, 31–60 Satisfactory, 61–90 Moderate, 91–120 Poor, 121–250 Very poor, above 250 Severe | CPCB, *National Air Quality Index* (2014). The breakpoints are in `backend/alerts.py` |
+| CAMS resolution | 0.4° (~45 km) | [Open-Meteo Air Quality API docs](https://open-meteo.com/en/docs/air-quality-api) |
+| Open-Meteo free use | under 10,000 calls a day, 5,000 an hour, 600 a minute; non-commercial | [Open-Meteo terms](https://open-meteo.com/en/terms) |
+| OpenAQ needs a key | yes, for API v3 | [OpenAQ API key docs](https://docs.openaq.org/using-the-api/api-key) |
+| Measured evening averages | see the one-off check | IQAir and aqi.in Bengaluru pages, read on 16 Dec 2026 |
 
 ## Run it
 
@@ -312,9 +409,9 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m uvicorn backend.api:app --host 127.0.0.1 --port 8000
 ```
 
-**It works offline.** `data/demo/` holds a snapshot of every input, so the demo runs without Wi-Fi;
-only the basemap tiles need the internet. **Refresh data** in the app downloads CAMS, weather and
-OpenStreetMap data again, which takes about 2 minutes.
+**It works offline.** `data/demo/` holds a snapshot of every input, so the app runs without
+internet; only the basemap tiles need it. With internet, the app moves on to live data on the first
+request after each hour. Run with `$env:AEROTWIN_LIVE = "0"` to stay on the snapshot.
 
 **Real station data.** Get a free key at https://explore.openaq.org/register, then:
 
@@ -322,13 +419,16 @@ OpenStreetMap data again, which takes about 2 minutes.
 $env:OPENAQ_API_KEY = "your-key"; .\run.ps1
 ```
 
-Without a key, station readings are **simulated** on top of the real CAMS field and real road
-density, and the app shows a banner saying so.
-
-**Tests** (17, about 1 s):
+**Tests** (28 tests, about 2 s):
 
 ```powershell
 .\.venv\Scripts\python -m unittest discover -s tests -v
+```
+
+**Every number in this README:**
+
+```powershell
+.\.venv\Scripts\python -m backend.report
 ```
 
 ### API
@@ -337,83 +437,125 @@ density, and the app shows a banner saying so.
 
 `POST /api/plan {k, vuln_emphasis, pollution_emphasis} · POST /api/refresh`
 
+## Deploy it on Vercel
+
+The repository deploys to Vercel as it is, with no build settings:
+
+1. On [vercel.com/new](https://vercel.com/new), import this GitHub repository.
+2. Leave the defaults and press **Deploy**. Vercel finds `app.py` and `requirements.txt` and runs
+   the FastAPI app as a Python function. The overview page and the live map are served from the
+   same app.
+
+How the app behaves there:
+
+- `app.py` is the entrypoint. It is the same app as `backend.api:app`.
+- `vercel.json` gives the function up to 60 seconds and leaves the tests and docs out of it.
+- Vercel's file system is read-only except `/tmp`, so the live-data cache goes there
+  (`backend/config.py`). A new instance starts from the committed snapshot and fetches the current
+  hour on its first request, which takes a few seconds.
+- The hourly update runs on requests, not in a background thread, because a serverless function
+  only runs while it is answering a request.
+- If Open-Meteo refuses a request (its free limits are shared by everyone calling from the same
+  address), the app keeps the last data, labels it "Issued …" instead of "Live", and tries again
+  10 minutes later.
+
+## Technology used
+
+| Layer | Technology | Why |
+|---|---|---|
+| Languages | **Python 3** (backend), **JavaScript**, **HTML** and **CSS** (front end, no framework) | Small and readable, with no build step to break during a demo |
+| Numerics | **NumPy** | The GP, kriging, fitting, backtest and planner are written directly, about 1,000 lines, with no ML framework |
+| API | **FastAPI** + **Uvicorn** | Typed endpoints, and it serves the static front end too |
+| Hosting | **Vercel** (Python function) | One URL for the whole app; see [Deploy it on Vercel](#deploy-it-on-vercel) |
+| Map | **MapLibre GL JS 5.24** with **OpenFreeMap** vector tiles and **Esri World Imagery** | Open source, no API key. Draws the 702 squares as 3D `fill-extrusion` columns driven by feature-state |
+| Motion | **GSAP 3.15** | The city rising on load, column heights following the time strip, panel entrances |
+| Scrolling | **Lenis 1.3** | Smooth scrolling, the sideways method reel and the scroll film on the overview page |
+| Charts | **Chart.js 4.4** | The 72-hour chart with its 90% band, and the sensor charts |
+| Line figure | **Hairline** kernel (MIT) | The isometric line drawing on the map's loading screen and empty panel |
+| Tests | Python **unittest** (28 tests) | AQI breakpoints, kriging, alerts and their tiers, the planner, the simulation, the API |
+| Checks | Headless Chrome via **Playwright** | Layout, overlap and screenshot checks at four screen widths |
+
 ## Project layout
 
 | Path | Role |
 |---|---|
+| `app.py`, `vercel.json` | Vercel entrypoint and function settings |
 | `backend/sources.py` | API clients, caching, provenance, offline fallback |
-| `backend/grid.py` | 1 km grid, road density, facility weights, CAMS interpolation |
-| `backend/stations.py` | OpenAQ station histories, or a labelled simulation |
+| `backend/grid.py` | 1 km grid, road density, school and hospital weights, CAMS interpolation |
+| `backend/stations.py` | OpenAQ station histories, or the labelled simulation and its answer key |
 | `backend/spatial.py` | Matérn-3/2 GP kriging with wind anisotropy, marginal-likelihood fitting |
-| `backend/engine.py` | Trend fit, residual decay τ, backtest, 72 nowcast and forecast frames |
-| `backend/alerts.py` | India's AQI (CPCB), WARNING/VERIFY alerts by chance of exceeding, episode detection, hotspots |
+| `backend/engine.py` | Trend fit, residual decay τ, backtest, the 72 hourly frames, India's AQI |
+| `backend/alerts.py` | AQI breakpoints, WARNING/VERIFY alerts by chance of exceeding, episodes, hotspots |
 | `backend/optimizer.py` | Greedy exposure-weighted variance-reduction sensor siting |
-| `backend/validation.py` | Leave-one-station-out validation against distance weighting and raw CAMS |
-| `backend/api.py` | FastAPI endpoints (including `/api/simulation` for the guide and `/api/search`) and the static front end |
-| `frontend/index.html` | Overview page: static HTML on the `assets/` design kit, sideways reel, episode scroll film, Lenis |
-| `frontend/img/episode/` | The 19 live-map frames the episode film scrubs through, rendered from the app headless |
-| `frontend/app.html`, `app.js`, `app.css` | The live map: MapLibre 3D, GSAP, Chart.js. The tab, square, hour and basemap are kept in the URL |
-| `frontend/hairline/` | The line figure on the loading screen and empty panel (Hairline kernel, MIT) |
+| `backend/validation.py` | Leave-one-station-out test against distance weighting and raw CAMS |
+| `backend/report.py` | Prints every number this README quotes, from the snapshot |
+| `backend/api.py` | FastAPI endpoints, the hourly refresh and the static front end |
+| `backend/config.py` | Study area, time windows, thresholds and assumptions, each labelled |
+| `data/demo/` | The offline snapshot of every input (16 Dec 2026) |
+| `frontend/index.html` | Overview page |
+| `frontend/app.html`, `app.js`, `app.css` | The live map. The tab, square, hour and basemap are kept in the URL |
+| `frontend/img/episode/` | The 19 live-map frames the overview's scroll film plays |
+| `frontend/hairline/` | The line figure (Hairline kernel, MIT) |
 | `tests/test_core.py` | Unit tests |
-| `docs/` | Design review, pitch and demo script, revised blueprint |
-
-## How much AI was used
-
-AI was used heavily on this project, and I want to be upfront about how.
-
-**What I did.** I chose the problem statement and wrote the original AeroTwin blueprint. I directed
-the build at every step. I reviewed what the AI produced and decided what changed: replacing the
-flat map with a 3D city, adding the sideways scroll, the episode scroll film, the satellite view and the click feedback, and choosing the design
-and motion tools. I ran the app and checked the result in the browser, and I own the decisions in
-this README and the pitch.
-
-**What the AI did.** Almost all of the code and written text in this repository was written by
-**Claude Code**, Anthropic's AI coding agent, working from my instructions:
-
-| Part | Written by AI | My role |
-|---|---|---|
-| Problem framing, blueprint | Reviewed and critiqued by AI ([docs/DESIGN_REVIEW.md](docs/DESIGN_REVIEW.md)) | Wrote the original blueprint; accepted or rejected each change |
-| Backend model and API (`backend/`) | Yes, almost entirely | Set the goals (honest ranges, two-tier alerts, sensor planning); reviewed it |
-| Tests (`tests/`) | Yes | Ran them |
-| Front end (`frontend/`) | Yes, almost entirely | Asked for each redesign; judged the result |
-| Diagrams and this README | Yes | Asked for the sections; edited and approved them |
-
-**AI tools and add-ons used:**
-
-- **Claude Code** (Anthropic), the coding agent that wrote the code, ran the tests and checked the
-  pages in a headless browser.
-- **Agent skills** loaded into Claude Code for specialist guidance:
-  - *taste-skill*, for the overview page's design system and layout checks;
-  - the official **GSAP** skills, for animation and ScrollTrigger practice;
-  - the official **MapLibre** skills, for map sources, layers and cartography;
-  - *web-design-guidelines* (Vercel), for an accessibility and UX review;
-  - *playwright-cli*, for browser automation;
-  - a scroll-design skill, for the sideways-reel scroll pattern;
-  - **Hairline**'s figure skill, for the isometric line figure.
-- No AI model runs **inside** the product. The forecasting is classical statistics (regression
-  kriging and a Gaussian process) written in NumPy, so every number on the map can be traced and
-  explained.
-
-I think this is the honest way to build in 2026: the AI did most of the typing, and I am
-responsible for the problem, the choices, and checking that it is right.
+| `docs/` | Design review, pitch and demo script, original blueprint |
 
 ## Limitations and next steps
 
-- **Station data is simulated by default.** Real OpenAQ data is one environment variable away, but
-  the accuracy figures above are from simulation.
-- **Regional gases.** The AQI uses PM2.5 from the model but PM10, NO2, O3, CO and SO2 from CAMS at
-  about 45 km, so the gases show the city, not one street; CAMS ozone tends to run high over South Asia.
-- **Station coordinates are approximate** public locations of the CPCB CAAQMS stations.
-- **The road proxy is static.** Live traffic, construction and burning events are not modelled.
-- **Next:** real OpenAQ histories, low-cost sensor feeds with calibration, SMS/WhatsApp delivery of
-  warnings, and a pilot with a handful of schools.
+- **Station data is simulated without a key.** Real OpenAQ data is one environment variable away,
+  but the accuracy figures above come from the simulation.
+- **The road effect is the least certain number.** With 13 stations the model recovers about two
+  thirds of the true road effect in the simulation (see the results).
+- **Mobility is a proxy.** Road density from OpenStreetMap stands in for traffic. Live traffic,
+  construction and burning are not modelled.
+- **Regional gases.** PM10, NO2, O3, CO and SO2 come from CAMS at about 45 km, so they show the
+  city, not one street. CAMS ozone tends to run high over South Asia.
+- **Station coordinates are approximate** public locations of the CPCB stations.
+- **Kannada advisories are drafted by machine.** The app marks them for checking by a native speaker
+  before use.
+- **Free data limits.** Open-Meteo's free tier is for non-commercial use, within daily, hourly and
+  per-minute limits. A city deployment would need its paid tier or its own CAMS feed.
+- **Next:** measured OpenAQ histories, low-cost sensor feeds with calibration, SMS and WhatsApp
+  delivery of warnings, and a pilot with a handful of schools.
 
 ## Data and attribution
 
 - Open-Meteo Air Quality API (Copernicus CAMS) and Forecast API: CC BY 4.0
-- OpenStreetMap contributors, via the Overpass API: ODbL (roads, schools and hospitals, and the place names each square is called by)
+- OpenStreetMap contributors, via the Overpass API: ODbL (roads, schools, hospitals, clinics and
+  place names)
 - OpenFreeMap basemap tiles (OpenMapTiles schema), © OpenStreetMap contributors
 - Satellite view: Esri World Imagery (© Esri, Maxar, Earthstar Geographics), credited on the map
 - OpenAQ v3 (optional)
-- CPCB PM2.5 sub-index breakpoints and the NAAQS 24-hour standard (60 µg/m³)
+- CPCB: the AQI breakpoints and the 24-hour PM2.5 standard (60 µg/m³)
 - Hairline drawing kernel: MIT, © Lucas Markes ([frontend/hairline/NOTICE.md](frontend/hairline/NOTICE.md))
+
+## AI disclosure
+
+**The idea is ours.** We chose Problem Statement 08. We came up with the approach: an honest range on
+every square, warnings in two tiers so the city does not cry wolf, and using the same uncertainty
+to decide where new sensors go. We wrote the original blueprint
+([docs/AeroTwin_AI_Blueprint_v2.docx](docs/AeroTwin_AI_Blueprint_v2.docx)), made the design
+decisions, and checked the results.
+
+**We used AI to research and to build it.**
+
+- **Research:** to review our blueprint and find its weak points
+  ([docs/DESIGN_REVIEW.md](docs/DESIGN_REVIEW.md)), to compare modelling methods, and to look up
+  data sources, standards and their limits.
+- **Building:** an AI coding assistant, **Claude Code** (Anthropic), wrote most of the code, the tests
+  and the documentation, working from our instructions. We reviewed what it produced, ran and
+  tested it, and asked for changes until it did what we wanted.
+
+| Part | Ours | Done with AI |
+|---|---|---|
+| Problem choice, idea and approach | Yes | No |
+| Original blueprint | Yes | Reviewed with AI |
+| Model design (what to estimate, the two-tier warnings, sensor planning) | Yes | Refined with AI |
+| Backend code (`backend/`) | Specified and reviewed it | Mostly written by AI |
+| Front end (`frontend/`) | Asked for each screen and redesign; judged the result | Mostly written by AI |
+| Tests | Ran them | Written by AI |
+| README, diagrams and pitch | Decided the content; edited and approved | Drafted by AI |
+| The numbers | Checked them with `backend/report.py` | Computed by the code |
+
+**No AI runs inside the product.** The estimates and forecasts come from classical statistics
+(regression kriging with a Gaussian process), written in NumPy. Every number on the map can be
+traced and explained.

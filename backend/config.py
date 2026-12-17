@@ -5,7 +5,10 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-RAW_DIR = ROOT / "data" / "raw"          # cached API responses (refreshed on demand)
+ON_VERCEL = bool(os.environ.get("VERCEL"))  # Vercel sets this; its file system is read-only but /tmp
+RAW_DIR = (Path(os.environ["AEROTWIN_CACHE_DIR"]) if os.environ.get("AEROTWIN_CACHE_DIR")
+           else Path("/tmp/aerotwin-raw") if ON_VERCEL
+           else ROOT / "data" / "raw")       # cached API responses (refreshed on demand)
 DEMO_DIR = ROOT / "data" / "demo"        # committed offline snapshot of raw inputs
 FRONTEND_DIR = ROOT / "frontend"
 

@@ -3,7 +3,7 @@ import os
 import threading
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import numpy as np
 from fastapi import FastAPI, HTTPException
@@ -45,25 +45,33 @@ def _hour_now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:00")
 
 
-def _live_loop():
-    """Keep the map on the real clock: fetch the forecast and the weather again as each hour turns,
-    and rebuild the model on them. A failed fetch keeps the last data and tries again next hour."""
-    while True:
-        if E().times[E().i0] < _hour_now():
-            try:
-                rebuild(refresh=True, only=HOURLY)
-            except Exception as ex:  # never let a bad hour stop the loop
-                print(f"[live] update failed ({ex}); keeping the last data")
-        now = datetime.now(timezone.utc)
-        nxt = now.replace(minute=2, second=0, microsecond=0) + timedelta(hours=1)
-        time.sleep(max(60.0, (nxt - now).total_seconds()))
+_fresh_lock = threading.Lock()
+_last_try = [0.0]
+
+
+def keep_fresh():
+    """Keep the map on the real clock. When the hour the model is issued for has passed, fetch the
+    forecast and the weather again (a few seconds) and rebuild the model on them. It runs on the
+    first request after the hour turns, so it works the same on a laptop and on a serverless host
+    that cannot keep a background thread. A failed fetch keeps the last data; it tries again after
+    10 minutes, and only one request at a time tries."""
+    if not LIVE or E().times[E().i0] >= _hour_now() or time.time() - _last_try[0] < 600:
+        return
+    if not _fresh_lock.acquire(blocking=False):
+        return
+    try:
+        _last_try[0] = time.time()
+        rebuild(refresh=True, only=HOURLY)
+    except Exception as ex:  # a bad hour never takes the map down
+        print(f"[live] update failed ({ex}); keeping the last data")
+    finally:
+        _fresh_lock.release()
 
 
 @asynccontextmanager
 async def _lifespan(_app):
     rebuild(refresh=False)  # build the model from the cache or the offline snapshot before serving
-    if LIVE:
-        threading.Thread(target=_live_loop, name="aerotwin-live", daemon=True).start()
+    keep_fresh()  # a snapshot from an earlier hour moves on to this hour before the first page loads
     yield
 
 
@@ -77,6 +85,7 @@ def E():
 
 @app.get("/api/meta")
 def meta():
+    keep_fresh()
     e = E()
     st = e.st
     return {
@@ -97,6 +106,7 @@ def meta():
 @app.get("/api/status")
 def status():
     """What the page polls: the hour the map is issued for, so it can move on when a new hour lands."""
+    keep_fresh()
     e = E()
     return {"issue_utc": e.times[e.i0], "built_at": STATE["built_at"], "live": LIVE,
             "provenance": e.prov}
@@ -253,8 +263,10 @@ def get_validation():
 
 
 @app.post("/api/refresh")
-def refresh():
-    e = rebuild(refresh=True)
+def refresh(full: bool = False):
+    """Fetch the hourly sources again now (seconds). With ?full=true also the road network and the
+    place names from Overpass, which takes about 2 minutes: too long for a serverless host."""
+    e = rebuild(refresh=True, only=None if full and not C.ON_VERCEL else HOURLY)
     return {"ok": True, "provenance": e.prov, "issue_time": e.times[e.i0]}
 
 

@@ -1858,8 +1858,8 @@ $("map").addEventListener("keydown", (e) => {
 });
 
 $("refreshBtn").addEventListener("click", async () => {
-  const b = $("refreshBtn"); b.disabled = true; toast("Refreshing the data, about 2 minutes…");
-  try { await api("/api/refresh", { method: "POST" }); location.reload(); }
+  const b = $("refreshBtn"); b.disabled = true; toast("Fetching the latest forecast…");
+  try { await api("/api/refresh", { method: "POST" }); await refreshData(); toast("Up to date"); b.disabled = false; }
   catch (e) { toast("Refresh failed: still using the cached data"); b.disabled = false; }
 });
 

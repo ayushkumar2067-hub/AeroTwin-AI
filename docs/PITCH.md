@@ -2,7 +2,7 @@
 
 ## 30-second pitch
 
-Bengaluru has about 13 official PM2.5 stations for roughly 700 km² of city. Our model measures how
+Our 702 km² study area of central Bengaluru has 13 CPCB PM2.5 stations. Our model measures how
 far each station's information reaches, and the answer is about 2 km. So **82% of the city is
 a monitoring blind spot**, and every AQI app quietly fills it with a guess.
 
@@ -19,8 +19,9 @@ It runs on free open data, on a laptop, today.
 1. **Uncertainty is the product, not a footnote.** One statistical model (Gaussian-process
    kriging) gives both the estimate and its error bar, and it is validated: the 90% intervals
    contain the held-out truth 86.5% of the time.
-2. **Wind-aware correlation fitted from data.** Correlation stretches along the wind direction,
-   and the amount of stretch is chosen by maximum likelihood, not hand-tuned.
+2. **Wind-aware correlation fitted from data.** The correlation can stretch along the wind
+   direction, and how much is chosen by maximum likelihood, not hand-tuned. On the saved data
+   the likelihood chose no stretch, and we say so rather than force one.
 3. **Sensor siting by information gain, weighted by who breathes it.** The planner picks the sites
    that remove the most uncertainty about children and patients, and proves it against the naive rule.
 4. **Two-tier warnings.** WARNING when the evidence is solid; VERIFY when it is only possible.
@@ -42,11 +43,15 @@ It runs on free open data, on a laptop, today.
 
 ## 5-minute demo script
 
+The figures below are from the saved snapshot (16 Dec 2026, issued 11:30 IST); `python -m
+backend.report` prints them. The live site moves to a new forecast every hour, so to demo these
+exact figures run it locally with `$env:AEROTWIN_LIVE = "0"`.
+
 1. **Open the app (0:00).** "13 dots are stations. Faded squares mean we have little local
    evidence. Look at the tile: **82% blind spot**."
 2. **Switch to Uncertainty (0:30).** "This is what other apps hide. Dark purple: no station
    within the 2 km correlation range our model measured."
-3. **Click a square near Silk Board (1:00).** "37 µg/m³, range 30–46. The bar shows why: regional
+3. **Click a square near Silk Board (1:00).** "About 50 µg/m³, range 45–57. The bar shows why: regional
    background, plus a road-proximity uplift. These are indicators, not blame. And here is the
    72-hour timeline with its band."
 4. **Press play / drag to Friday morning (1:45).** "CAMS sees a regional episode coming. Our
