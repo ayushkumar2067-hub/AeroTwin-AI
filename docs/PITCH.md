@@ -16,8 +16,8 @@ It runs on free open data, on a laptop, today.
 
 ## Why it is innovative (say these)
 
-1. **Uncertainty is the product, not a footnote.** One statistical model (Gaussian-process
-   kriging) gives both the estimate and its error bar, and it is validated: the 90% intervals
+1. **Uncertainty is the product, not a footnote.** One machine-learning model (Gaussian-process
+   regression, called kriging in geostatistics) gives both the estimate and its error bar, and it is validated: the 90% intervals
    contain the held-out truth 86.5% of the time.
 2. **Wind-aware correlation fitted from data.** The correlation can stretch along the wind
    direction, and how much is chosen by maximum likelihood, not hand-tuned. On the saved data
@@ -68,6 +68,14 @@ exact figures run it locally with `$env:AEROTWIN_LIVE = "0"`.
    spots."
 
 ## Hard questions and honest answers
+
+**"Where is the AI?"**
+In the model. A Gaussian process is a machine-learning model: it learns from the station readings
+how pollution is correlated across the city, then predicts every square no station covers, with a
+range. The trend, how fast the forecast's local correction fades, and the forecast error at each
+lead time are learned from data too, and the model is tested on stations it never saw. The sensor
+planner is the active-learning idea: measure where the model is least sure. We chose not to use a
+neural network: with 13 stations it would overfit, and it could not give honest ranges.
 
 **"Your stations are simulated, so your accuracy means nothing."**
 Correct, and the app says so in a banner. The simulation uses the real CAMS field and real roads

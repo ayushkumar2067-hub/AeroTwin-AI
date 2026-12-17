@@ -37,7 +37,7 @@ confidence score, then ranks sensor sites with hand-picked weights
 (`S = 0.30R + 0.30U + 0.25V + 0.15G`). A judge can fairly ask "why 0.30?", and the
 blueprint itself says the weights are assumptions.
 
-**Change:** use **one statistical model, Gaussian-process regression kriging**, that
+**Change:** use **one probabilistic machine-learning model, Gaussian-process regression (kriging)**, that
 produces the estimate *and* its uncertainty from the same mathematics:
 
 ```

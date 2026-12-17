@@ -14,9 +14,9 @@ new forecast every hour. The stations are simulated, and the map says so.
 ![The live map in 3D: Bengaluru's 702 squares raised by forecast PM2.5, with one square's 72-hour forecast and its schools and clinics](frontend/img/live-map.webp)
 
 **In one sentence:** a regional forecast covers Bengaluru in blocks about 45 km across and the city
-has only a handful of stations. We correct that forecast square by square with the stations, road
-density and wind, we say how sure we are, and we turn that uncertainty into warnings people can
-act on and a ranked list of sensor sites.
+has only a handful of stations. A machine-learning model learns from the stations, road density
+and wind to correct that forecast square by square, says how sure it is, and turns that
+uncertainty into warnings people can act on and a ranked list of sensor sites.
 
 ---
 
@@ -24,20 +24,21 @@ act on and a ranked list of sensor sites.
 
 1. [The problem](#the-problem)
 2. [How we answer each part of PS 08](#how-we-answer-each-part-of-ps-08)
-3. [The approach](#the-approach)
-4. [What you can do with it](#what-you-can-do-with-it)
-5. [The simulation, explained](#the-simulation-explained)
-6. [System architecture](#system-architecture)
-7. [The model and the algorithms](#the-model-and-the-algorithms)
-8. [Results](#results)
-9. [Where every number comes from](#where-every-number-comes-from)
-10. [Run it](#run-it)
-11. [Deploy it on Vercel](#deploy-it-on-vercel)
-12. [Technology used](#technology-used)
-13. [Project layout](#project-layout)
-14. [Limitations and next steps](#limitations-and-next-steps)
-15. [Data and attribution](#data-and-attribution)
-16. [AI disclosure](#ai-disclosure)
+3. [Where the AI is](#where-the-ai-is)
+4. [The approach](#the-approach)
+5. [What you can do with it](#what-you-can-do-with-it)
+6. [The simulation, explained](#the-simulation-explained)
+7. [System architecture](#system-architecture)
+8. [The model and the algorithms](#the-model-and-the-algorithms)
+9. [Results](#results)
+10. [Where every number comes from](#where-every-number-comes-from)
+11. [Run it](#run-it)
+12. [Deploy it on Vercel](#deploy-it-on-vercel)
+13. [Technology used](#technology-used)
+14. [Project layout](#project-layout)
+15. [Limitations and next steps](#limitations-and-next-steps)
+16. [Data and attribution](#data-and-attribution)
+17. [AI disclosure](#ai-disclosure)
 
 ---
 
@@ -74,6 +75,27 @@ about the squares it cannot see?**
 | Early warnings | Two tiers from the chance of going above 60 µg/m³: **WARNING** (50% or more) and **VERIFY** (5 to 50%: check with a portable monitor first). Each names the schools and clinics in the square, with advisory text in English and Kannada | Warnings tab |
 | Environmental, meteorological, mobility and sensor data | CAMS air quality (PM2.5, PM10, NO2, O3, CO, SO2); wind speed and direction; OpenStreetMap road density as the traffic proxy; station readings (OpenAQ, or a labelled simulation) | Model tab, data provenance |
 | Clear, reliable, actionable | Uncertain squares fade on the map. Every number has a range and a source. Accuracy is tested against two baselines. A sensor planner turns the blind spots into a plan | Model tab, Sensor planner |
+
+## Where the AI is
+
+The AI in AeroTwin AI is **machine learning**: the model learns from data instead of following rules
+we set by hand. It is not a neural network or a chatbot. With 13 stations and a few days of
+readings, a neural network would memorise the stations instead of learning the city, and it could
+not say how sure it is. So we use a model that learns, predicts the squares it has never seen, and
+shows its working.
+
+| What the model learns or does | How | In the code |
+|---|---|---|
+| How stations differ from the regional forecast, how much busy roads add, the daily rhythm | Regression fitted to the station readings | `engine.py`, `fit_trend` |
+| How pollution is correlated across the city, and how far one station's information reaches | **Gaussian-process regression**, a probabilistic machine-learning model (called kriging in geostatistics). Its settings are learned from the data by maximum marginal likelihood, out of 72 candidates | `spatial.py`, `GPModel.fit` |
+| The 702 squares, most of which no station covers | The trained model predicts every square, with a 90% range | `spatial.py`, `GPModel.predict` |
+| How fast local knowledge fades in a forecast, and how wrong forecasts are at each lead time | Learned from how the station residuals change hour to hour, and from a rolling backtest | `engine.py`, `fit_tau`, `run_backtest` |
+| Where to measure next | Picks the sensor sites that would teach the model the most where people are exposed: measure where the model is least sure, the idea behind active learning | `optimizer.py` |
+| Whether it works | Tested like any machine-learning model: on stations it never saw (leave-one-station-out) and on past forecasts (backtest), against two baselines | `validation.py`, `engine.py` |
+
+Further reading: Rasmussen and Williams, *Gaussian Processes for Machine Learning* (MIT Press, 2006),
+and Krause, Singh and Guestrin, *Near-optimal sensor placements in Gaussian processes* (Journal of
+Machine Learning Research, 2008), the idea our sensor planner builds on.
 
 ## The approach
 
@@ -470,7 +492,7 @@ How the app behaves there:
 | Layer | Technology | Why |
 |---|---|---|
 | Languages | **Python 3** (backend), **JavaScript**, **HTML** and **CSS** (front end, no framework) | Small and readable, with no build step to break during a demo |
-| Numerics | **NumPy** | The GP, kriging, fitting, backtest and planner are written directly, about 1,000 lines, with no ML framework |
+| Machine learning | **NumPy** | The Gaussian-process model, the trend fit, the backtest and the planner are written directly, about 1,000 lines, with no ML library, so every step can be read and explained |
 | API | **FastAPI** + **Uvicorn** | Typed endpoints, and it serves the static front end too |
 | Hosting | **Vercel** (Python function) | One URL for the whole app; see [Deploy it on Vercel](#deploy-it-on-vercel) |
 | Map | **MapLibre GL JS 5.24** with **OpenFreeMap** vector tiles and **Esri World Imagery** | Open source, no API key. Draws the 702 squares as 3D `fill-extrusion` columns driven by feature-state |
@@ -562,6 +584,7 @@ decisions, and checked the results.
 | README, diagrams and pitch | Decided the content; edited and approved | Drafted by AI |
 | The numbers | Checked them with `backend/report.py` | Computed by the code |
 
-**No AI runs inside the product.** The estimates and forecasts come from classical statistics
-(regression kriging with a Gaussian process), written in NumPy. Every number on the map can be
-traced and explained.
+**About the name.** The AI in AeroTwin AI is the model itself: machine learning that learns from
+the station data and predicts every square it cannot see (see [Where the AI is](#where-the-ai-is)).
+It is a model you can explain: every number on the map traces back to the data and the code. The
+AI tools listed above helped us build the project; none of them runs inside it.
