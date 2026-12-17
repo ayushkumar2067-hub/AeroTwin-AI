@@ -55,6 +55,8 @@ b { font-weight: 600; }
 .chip.sim { background: var(--verify-soft); color: var(--verify); cursor: pointer; }
 .chip.sim::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .chip--quiet { background: var(--surface); color: var(--muted); font-weight: 500; }
+.chip--quiet.is-live { color: var(--ink); }
+.chip--quiet.is-live::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #2e9e5b; box-shadow: 0 0 0 3px rgba(46, 158, 91, .18); vertical-align: 1px; }
 
 /* ---------- Buttons ---------- */
 .btn { position: relative; overflow: hidden; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px;

@@ -180,8 +180,9 @@ def _write(path, obj):
         json.dump(obj, f, separators=(",", ":"))
 
 
-def load_all(refresh=False, log=print):
-    """Return ({name: payload}, {name: provenance})."""
+def load_all(refresh=False, log=print, only=None):
+    """Return ({name: payload}, {name: provenance}). With refresh, fetch live the sources named in
+    `only` (every source when it is None) and read the rest from the cache."""
     out, prov = {}, {}
     jobs = dict(SOURCES)
     if C.OPENAQ_API_KEY:
@@ -189,7 +190,7 @@ def load_all(refresh=False, log=print):
     for name, (fn, label) in jobs.items():
         raw_p, demo_p = C.RAW_DIR / f"{name}.json", C.DEMO_DIR / f"{name}.json"
         payload = None
-        if refresh or not (raw_p.exists() or demo_p.exists()):
+        if (refresh and (only is None or name in only)) or not (raw_p.exists() or demo_p.exists()):
             try:
                 payload = {"retrieved_at": _now_iso(), "data": fn()}
                 _write(raw_p, payload)

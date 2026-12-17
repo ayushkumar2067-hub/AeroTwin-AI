@@ -154,7 +154,8 @@ async function init() {
   badge.classList.toggle("sim", sim);
   badge.title = "How the station data and the model work";
   if (!sim) $("guideCardSub").textContent = "A short guide to the data and the model, on the map";
-  $("issueTime").textContent = "Issued " + meta.times[meta.k0].ist;
+  S.issueUtc = meta.times[meta.k0].utc;
+  stamp();
   planCost();
   $("slider").max = meta.times.length - 1;
 
@@ -172,6 +173,59 @@ async function init() {
   if (S.pendingCell != null) selectCell(S.pendingCell, true);
   loadAlerts().then(() => { drawTrack(); cityCard(); });
   loadHotspots(); loadModel();
+  clock(); setInterval(clock, 20000);
+  setInterval(poll, 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { clock(); poll(); } });
+}
+
+/* ---------- The real clock ----------
+   The server fetches the forecast and the weather again as each hour turns and rebuilds the model.
+   The page asks every minute which hour the map is issued for, and moves on to the new hour in place. */
+const IST_FMT = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+function istNow() { // "Thu 17 Dec, 14:07 IST", the same form as the hour labels
+  const p = Object.fromEntries(IST_FMT.formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return `${p.weekday} ${p.day} ${p.month}, ${p.hour}:${p.minute} IST`;
+}
+const issueAge = () => (Date.now() - Date.parse(S.issueUtc + ":00Z")) / 3.6e6; // hours since the issue hour began
+function stamp() {
+  const t = S.meta.times[S.meta.k0], fresh = issueAge() < 1.5, el = $("issueTime");
+  el.textContent = fresh ? `Live · ${hm(t.ist)} IST` : `Issued ${t.ist}`;
+  el.classList.toggle("is-live", fresh);
+  el.title = fresh ? "Forecast issued for this hour. The map moves on to the next hour by itself, a few minutes after it starts."
+    : "This forecast is older than an hour: the server could not fetch new data. It keeps trying every hour.";
+}
+function clock() {
+  const n = S.meta.times.length, k0 = S.meta.k0;
+  const pos = Math.min(n - 1, k0 + Math.max(0, issueAge())), pct = (pos / (n - 1)) * 100; // the real time on the strip
+  const line = $("nowLine"), tick = document.querySelector(".track__ticks .now");
+  if (line) { const x = (pos / (n - 1)) * 1000; line.setAttribute("x1", x); line.setAttribute("x2", x); }
+  if (tick) tick.style.left = pct + "%";
+  if (S.k === k0 && issueAge() < 1.5) $("timeLabel").innerHTML = `<b>Now</b><span class="mono">${istNow()}</span>`;
+  stamp();
+}
+async function poll() {
+  if (document.hidden || S.refreshing) return;
+  try {
+    const st = await api("/api/status");
+    if (st.issue_utc !== S.issueUtc && !S.playing && !S.guide) await refreshData();
+  } catch (e) { /* the server is restarting or offline: try again next minute */ }
+}
+async function refreshData() {
+  S.refreshing = true;
+  try {
+    const [meta, frames, stations] = await Promise.all([api("/api/meta"), api("/api/frames"), api("/api/stations")]);
+    const was = S.meta.times[S.k].utc, atNow = S.k === S.meta.k0;
+    Object.assign(S, { meta, frames, stations, issueUtc: meta.times[meta.k0].utc });
+    S.cityMean = frames.med.map((r) => r.reduce((a, b) => a + b, 0) / r.length);
+    S.cityOver = frames.med.map((r) => r.filter((v) => v > meta.threshold).length / r.length);
+    const same = meta.times.findIndex((t) => t.utc === was); // stay on the hour being looked at, unless it was "now"
+    S.k = atNow || same < 0 ? meta.k0 : same;
+    $("slider").max = meta.times.length - 1; $("slider").value = S.k;
+    drawTrack(); render(); cityStats(); clock(); writeUrl();
+    loadAlerts().then(() => { drawTrack(); clock(); cityCard(); });
+    loadHotspots(); loadModel();
+    $("timeLive").textContent = "The forecast moved on to " + meta.times[meta.k0].ist;
+  } finally { S.refreshing = false; }
 }
 
 /* ---------- The 3D map ---------- */
@@ -556,7 +610,7 @@ function drawTrack() {
     <line x1="0" x2="${W}" y1="${y(S.meta.threshold)}" y2="${y(S.meta.threshold)}" stroke="${RED}" stroke-opacity=".5" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
     <path d="${line}L${W},${H}L0,${H}Z" fill="url(#tg)"/>
     <path d="${line}" fill="none" stroke="${INK}" stroke-width="1.4" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
-    <line x1="${x(k0)}" x2="${x(k0)}" y1="0" y2="${H}" stroke="${INK}" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>`;
+    <line id="nowLine" x1="${x(k0)}" x2="${x(k0)}" y1="0" y2="${H}" stroke="${INK}" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>`;
   let prevH = 99, ticks = "";
   t.forEach((ti, k) => {
     const h = +hm(ti.ist).slice(0, 2), pct = (k / (n - 1)) * 100;
@@ -570,7 +624,8 @@ function drawTrack() {
 
 function render(animate) {
   const t = S.meta.times[S.k];
-  $("timeLabel").innerHTML = `<b>${timeText(t)}</b><span class="mono">${esc(t.ist)}</span>`;
+  $("timeLabel").innerHTML = S.k === S.meta.k0 && S.issueUtc && issueAge() < 1.5 ? `<b>Now</b><span class="mono">${istNow()}</span>`
+    : `<b>${timeText(t)}</b><span class="mono">${esc(t.ist)}</span>`;
   updateCells(animate);
   legend();
   cityCard();

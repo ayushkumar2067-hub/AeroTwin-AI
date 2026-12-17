@@ -1,6 +1,9 @@
 """FastAPI service. Run:  python -m uvicorn backend.api:app --port 8000"""
+import os
 import threading
+import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 from fastapi import FastAPI, HTTPException
@@ -16,27 +19,51 @@ from .stations import SIM_TRUTH, recipe
 
 _lock = threading.Lock()
 STATE = {}
+# The hourly sources: the forecast and the weather move on every hour; roads and place names do not.
+HOURLY = {"cams", "weather", "openaq"}
+LIVE = os.environ.get("AEROTWIN_LIVE", "1") != "0"  # set AEROTWIN_LIVE=0 to stay on the cached data
 
 
 def _r(a, d=1):
     return np.round(np.asarray(a, dtype=float), d).tolist()
 
 
-def rebuild(refresh=False):
-    raw, prov = sources.load_all(refresh=refresh)
+def rebuild(refresh=False, only=None):
+    raw, prov = sources.load_all(refresh=refresh, only=only)
     missing = [k for k in ("cams", "weather", "osm") if k not in raw]
     if missing:
         raise RuntimeError(f"Missing data sources with no cache: {missing}")
     E = Engine(raw, prov)
+    built = dict(E=E, alerts=AL.build_alerts(E), hotspots=AL.hotspots(E), loso=validation.loso(E),
+                 built_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat())
     with _lock:
-        STATE.clear()
-        STATE.update(E=E, alerts=AL.build_alerts(E), hotspots=AL.hotspots(E), loso=validation.loso(E))
+        STATE.update(built)  # swap in whole: requests keep reading the old model until this line
     return E
+
+
+def _hour_now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:00")
+
+
+def _live_loop():
+    """Keep the map on the real clock: fetch the forecast and the weather again as each hour turns,
+    and rebuild the model on them. A failed fetch keeps the last data and tries again next hour."""
+    while True:
+        if E().times[E().i0] < _hour_now():
+            try:
+                rebuild(refresh=True, only=HOURLY)
+            except Exception as ex:  # never let a bad hour stop the loop
+                print(f"[live] update failed ({ex}); keeping the last data")
+        now = datetime.now(timezone.utc)
+        nxt = now.replace(minute=2, second=0, microsecond=0) + timedelta(hours=1)
+        time.sleep(max(60.0, (nxt - now).total_seconds()))
 
 
 @asynccontextmanager
 async def _lifespan(_app):
     rebuild(refresh=False)  # build the model from the cache or the offline snapshot before serving
+    if LIVE:
+        threading.Thread(target=_live_loop, name="aerotwin-live", daemon=True).start()
     yield
 
 
@@ -65,6 +92,14 @@ def meta():
         "wind": [[round(float(np.nan_to_num(e.wind_speed[t])), 1), round(float(np.nan_to_num(e.wind_dir[t])))]
                  for t in e.frame_t],
     }
+
+
+@app.get("/api/status")
+def status():
+    """What the page polls: the hour the map is issued for, so it can move on when a new hour lands."""
+    e = E()
+    return {"issue_utc": e.times[e.i0], "built_at": STATE["built_at"], "live": LIVE,
+            "provenance": e.prov}
 
 
 @app.get("/api/grid")

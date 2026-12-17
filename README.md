@@ -198,7 +198,14 @@ flowchart TB
   REAL --> FIT
   SIM --> FIT
   FIT["Fit trend, GP and tau<br/>validate, build 72 frames"] --> SERVE["Serve the API"]
+  SERVE --> HOUR(["Each new hour, a few minutes past"]) --> HOURLY["Fetch CAMS and weather live again<br/>(seconds; roads and places stay cached)"] --> FIT
 ```
+
+The map runs on the real clock. Once the server is up, it fetches the forecast and the weather again
+a few minutes after each hour starts and rebuilds the model in the background. If a fetch fails it
+keeps the last data and tries again next hour. The page asks `/api/status` every minute and moves
+on to the new hour in place, without a reload. The time strip's "now" marker and the clock beside it
+follow the real time. Set `AEROTWIN_LIVE=0` to stay on the cached data, for example to demo offline.
 
 ## The model
 
@@ -326,7 +333,7 @@ density, and the app shows a banner saying so.
 
 ### API
 
-`GET /api/meta · /api/grid · /api/frames · /api/stations · /api/cell/{id}?k= · /api/alerts?tier= · /api/hotspots · /api/validation · /api/simulation · /api/search?q=`
+`GET /api/status · /api/meta · /api/grid · /api/frames · /api/stations · /api/cell/{id}?k= · /api/alerts?tier= · /api/hotspots · /api/validation · /api/simulation · /api/search?q=`
 
 `POST /api/plan {k, vuln_emphasis, pollution_emphasis} · POST /api/refresh`
 
