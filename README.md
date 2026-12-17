@@ -7,9 +7,9 @@ hospitals in the way of bad air, and tells the city where its next sensors shoul
 Built for **CODE4CLIMATE**, theme *Climate change and urban resilience*, Problem Statement 08:
 *Hyperlocal Air Quality Monitoring, Prediction and Early Warning*.
 
-### Team 24 · Fossil Fools
+### Team 24 · Team Name - Fossil Fools
 
-| Name | ID |
+| Name | Registration number |
 |---|---|
 | Adwitya Xavier Majhi | 2562003 |
 | Atlin Chacko | 2562014 |
