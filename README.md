@@ -7,6 +7,15 @@ hospitals in the way of bad air, and tells the city where its next sensors shoul
 Built for **CODE4CLIMATE**, theme *Climate change and urban resilience*, Problem Statement 08:
 *Hyperlocal Air Quality Monitoring, Prediction and Early Warning*.
 
+### Team 24 · Fossil Fools
+
+| Name | ID |
+|---|---|
+| Adwitya Xavier Majhi | 2562003 |
+| Atlin Chacko | 2562014 |
+| Ayush Kumar | 2562015 |
+| Sashanth S R | 2562054 |
+
 **Live:** [aerotwin-ai-murex.vercel.app](https://aerotwin-ai-murex.vercel.app) (overview) ·
 [the live map](https://aerotwin-ai-murex.vercel.app/app.html). It runs on live data and moves to a
 new forecast every hour. The stations are simulated, and the map says so.
@@ -54,10 +63,11 @@ PS 08 asks for a system that:
 - is **clear, reliable and actionable** for residents and city planners.
 
 The difficulty is the data. Our study area, central Bengaluru, is **702 km²** (702 squares of 1 km).
-It contains the **13 CPCB continuous monitoring stations** we model. **82%** of the squares (576 of
-702) have little station evidence: the stations explain less than a quarter of what happens there.
-The median square is **3.6 km** from the nearest station, while the model finds that local
-pollution stays correlated over only about **2 km**. The regional forecast, Copernicus **CAMS**,
+It contains the **13 CPCB continuous monitoring stations** we model. The median square is **3.6 km**
+from the nearest station, and **80%** of squares are more than 2 km from one. Fitted to the station
+readings (simulated for now, see below), the model finds that a station's information reaches
+about **2 km**, so **82%** of the squares (576 of 702) have little station evidence: the stations
+explain less than a quarter of what happens there. The regional forecast, Copernicus **CAMS**,
 covers every square, but on a **0.4° grid (about 45 km)**. One CAMS cell spans about 1,900 of our
 squares, so a busy junction and a park get the same number.
 
@@ -71,7 +81,7 @@ about the squares it cannot see?**
 |---|---|---|
 | Estimates where there is no monitor | Regression kriging: CAMS, corrected by the 13 stations, road density and the hour of day. Every square gets an estimate and a 90% range | Live map, any square |
 | Hotspots | The highest squares, each with what drives it (regional air, station calibration, roads, local) and a suggested inspection | Hotspots tab |
-| A 48-hour forecast | Hour by hour for 48 hours, with a range that widens by the amount a backtest measured. India's AQI from six pollutants, the CPCB way | Time strip, Location panel |
+| A 48-hour forecast | Hour by hour for 48 hours, with a range that widens by the amount a backtest measured. India's AQI the CPCB way, from up to six pollutants | Time strip, Location panel |
 | Early warnings | Two tiers from the chance of going above 60 µg/m³: **WARNING** (50% or more) and **VERIFY** (5 to 50%: check with a portable monitor first). Each names the schools and clinics in the square, with advisory text in English and Kannada | Warnings tab |
 | Environmental, meteorological, mobility and sensor data | CAMS air quality (PM2.5, PM10, NO2, O3, CO, SO2); wind speed and direction; OpenStreetMap road density as the traffic proxy; station readings (OpenAQ, or a labelled simulation) | Model tab, data provenance |
 | Clear, reliable, actionable | Uncertain squares fade on the map. Every number has a range and a source. Accuracy is tested against two baselines. A sensor planner turns the blind spots into a plan | Model tab, Sensor planner |
@@ -112,8 +122,8 @@ Five parts. Each runs on open data, and the whole model builds in under a second
    by a guess.
 4. **Warn in two tiers, not one.** Each alert carries the chance that PM2.5 goes above India's
    24-hour standard of 60 µg/m³. **WARNING** means likely (50% or more). **VERIFY** means possible
-   (5 to 50%), so a portable monitor should check first. That way the city does not cry wolf where
-   the data is thin. The city-wide episode uses the same rule, so a city bulletin and its local
+   (5 to 50%), so a portable monitor should check first. A single rule that warned wherever the top of
+   the range crossed 60 would cry wolf wherever the data is thin. The city-wide episode uses the same rule, so a city bulletin and its local
    warnings always agree.
 5. **Tell the city where to put its next sensors.** A greedy planner picks the sites that remove
    the most uncertainty where people are most exposed. On the snapshot, three sensors remove
@@ -135,7 +145,7 @@ in [docs/DESIGN_REVIEW.md](docs/DESIGN_REVIEW.md). The pitch and the demo script
 | **City card** | The city mean, India's AQI with its main pollutant, the wind, and a countdown to the next city-wide episode. |
 | **Location panel** | The estimate and its 90% range, the AQI over the last 24 hours, the worst and cleanest hours ahead with advice for sensitive people, what drives the number, a 72-hour chart, and the schools and clinics in the square. |
 | **Warnings** | A city-wide episode bulletin, then one alert per place in two tiers, with copy-ready advisories in English and Kannada. |
-| **Sensor planner** | Pick a goal (balanced, children and patients, dirtiest air, biggest gaps) and 1 to 15 sensors. See the sites (named after a nearby school or hospital), the risk removed, the cost, before and after on the map, and the comparison with the "most polluted squares" rule. |
+| **Sensor planner** | Pick a goal (balanced, children and patients, dirtiest air, biggest gaps) and 1 to 15 sensors. See the sites (named by area, with the nearest school or hospital as a landmark), the risk removed, the cost, before and after on the map, and the comparison with the "most polluted squares" rule. |
 | **Hotspots** | The highest squares, with what drives them and a suggested inspection. |
 | **Model card** | Data provenance, hold-out accuracy against two baselines, interval coverage, forecast error by lead time, fitted parameters, limitations. |
 
@@ -272,14 +282,17 @@ log PM2.5(x, t) = log CAMS(x, t) + b0 + b1 · road(x) + δ(hour) + r(x, t)
 ```
 
 **1. Trend (least squares).** `b0` (calibration), `b1` (road effect) and the hour-of-day profile `δ`
-are fitted by least squares on the station readings. `road(x)` is a 0–1 index: OpenStreetMap road
-length in the square, weighted by road class and log-compressed, so one flyover does not dominate.
+are fitted by least squares on the station readings. `road(x)` is a 0–1 index: the length of main roads
+in the square from OpenStreetMap (motorway, trunk, primary and secondary, with their links),
+weighted by class from 1.0 for a motorway down to 0.5 for a secondary road, and log-compressed
+so one flyover does not dominate.
 
 **2. Residual field (regression kriging).** What the trend misses, `r`, is spread between stations
 by a Gaussian process with a **Matérn-3/2** kernel. The kernel can stretch along the wind, because
-pollution travels further downwind than across it. Its settings (length scale, wind stretch, noise
-share) are chosen from 72 candidates by maximum marginal likelihood. On the snapshot the likelihood
-chose a 2 km length scale and no wind stretch (1.0); we report that rather than force a stretch.
+pollution travels further downwind than across it. Its settings are chosen by maximum marginal
+likelihood from 72 combinations: a length scale from 2 to 20 km, a wind stretch of 1, 1.5 or 2.5,
+and a noise share. On the snapshot the likelihood chose 2 km, the shortest length on offer, and no
+wind stretch (1.0). We report that rather than force a stretch.
 
 **3. Range.** The GP's posterior variance gives each square a 90% interval (±1.645 standard
 deviations in log space). Turning it back from log space keeps the interval lopsided, as real
@@ -292,8 +305,10 @@ each lead time comes from a rolling backtest: forecasts issued every 6 hours ove
 using only data available at the time, scored against what the stations later read.
 
 **5. Evidence.** A square's evidence is the share of its local variance the stations explain. Below
-25% it counts as "little station evidence": it fades on the map, and its wider range means its
-forecast has to be further above the standard before the chance passes 50%.
+25% it counts as "little station evidence": it fades on the map and gets a wider range. A wider
+range does not move the WARNING line (the chance passes 50% exactly when the median passes 60), but
+it means more squares just under 60 have a real chance of going over, and those become VERIFY:
+check first.
 
 **6. Warnings.** For each square with a school, hospital or clinic, and each forecast hour, the
 chance of exceeding the standard is Φ((ln median − ln 60) / σ), from the forecast and its log-space
@@ -306,11 +321,12 @@ CPCB National AQI breakpoints. CPCB needs at least three pollutants, one of them
 when the data has fewer, the app says the AQI is incomplete.
 
 **8. Sensor siting (greedy).** Each square gets a weight: 1, plus its schools (1 each) and
-hospitals and clinics (2 each), times its forecast PM2.5 relative to 60. Two sliders set how much
-each part counts. The planner adds one site at a time, always the one that most reduces the
+hospitals and clinics (2 each), times its forecast PM2.5 relative to 60. A goal preset or two sliders set how
+much each part counts. The planner adds one site at a time, always the one that most reduces the
 weighted sum of posterior variances, keeping sites at least 2 km apart, and updates the variances
-after each pick. Variance reduction of this kind is close to submodular, which is why picking
-greedily works well here.
+after each pick. Picking greedily is the standard method for placing sensors on a
+Gaussian process, and for closely related objectives it is provably close to the best possible
+choice (Krause, Singh and Guestrin, 2008).
 
 ## Results
 
@@ -342,9 +358,14 @@ All figures below come from the committed offline snapshot: CAMS and weather ret
 | Busiest roads (b1) | 0.55, so +73.3% | 0.373, so +45.2% |
 | Neighbourhood pattern size | 6 km | 2 km |
 
-The calibration is recovered almost exactly. The road effect is underestimated by about a third.
-13 stations spread across only part of the road range (two of them sit at road index 0), so the
-road effect is the least certain number in the model. These come from **simulated** stations. They
+The calibration is recovered almost exactly. The road effect comes out about a third low, and the
+reason is in the data, not the code: at the 13 stations, the simulation's random neighbourhood
+pattern happens to be lower near busy roads (correlation −0.48). That cancels part of the road
+effect, so the readings themselves only show 0.55 − 0.17 = 0.38, which is what the model found.
+With 13 stations a chance pattern like this cannot average out, so the road effect is the least
+certain number in the model. The neighbourhood pattern comes out smaller than it is (2 km, the
+shortest length the model considers, against 6 km), likely because the readings also carry drift
+and noise that differ from station to station. These come from **simulated** stations. They
 show that the pipeline works end to end. They are not real-world accuracy. With an OpenAQ key, the
 same code reports the same checks on measured readings.
 
@@ -369,7 +390,9 @@ set by ozone. CAMS ozone tends to run high over South Asia, so we treat that fig
 
 ## Where every number comes from
 
-Every figure in this README, on the overview page and in the pitch is in one of three groups.
+Every figure in this README is in one of three groups. The overview page and the pitch use the same
+snapshot; their sample warning and demo figures come from the app itself on that snapshot (run it
+with `AEROTWIN_LIVE=0` to see them).
 
 **1. Computed by our code from the committed snapshot.** `python -m backend.report` prints all of
 them, reading only `data/demo/`, so anyone gets the same values.
@@ -382,7 +405,9 @@ them, reading only `data/demo/`, so anyone gets the same values.
 | Squares with little station evidence | 576 of 702 (82%) | Grid and coverage |
 | Median distance to a station | 3.6 km | Grid and coverage |
 | One CAMS cell in 1 km squares | about 1,900 | Grid and coverage |
-| Correlation length | 2 km | Fitted model |
+| Correlation length | 2 km, the shortest of the candidates (2–20 km) | Fitted model |
+| Why the road effect comes out low | pattern vs roads: correlation −0.48, so 0.55 − 0.17 = 0.38 | Fitted model |
+| Squares more than 2 km from a station | 80% | Grid and coverage |
 | τ (how fast the local correction fades) | 15 h | Fitted model |
 | b0, b1 and their true values | see the table above | Fitted model |
 | Hide-a-station MAE, coverage | 5.8 / 6.7 / 8.3, 86.5% | Hide-a-station test |
@@ -411,7 +436,7 @@ them, reading only `data/demo/`, so anyone gets the same values.
 | Number | Value | Source |
 |---|---|---|
 | India's 24-hour PM2.5 standard | 60 µg/m³ | National Ambient Air Quality Standards, CPCB notification of 18 Nov 2009 |
-| AQI breakpoints and the three-pollutant rule | PM2.5 sub-index: 0–30 Good, 31–60 Satisfactory, 61–90 Moderate, 91–120 Poor, 121–250 Very poor, above 250 Severe | CPCB, *National Air Quality Index* (2014). The breakpoints are in `backend/alerts.py` |
+| AQI breakpoints and the three-pollutant rule | PM2.5 (24-hour, µg/m³): 0–30 Good, 31–60 Satisfactory, 61–90 Moderately polluted, 91–120 Poor, 121–250 Very poor, above 250 Severe | CPCB, *National Air Quality Index* (2014). The breakpoints are in `backend/alerts.py` |
 | CAMS resolution | 0.4° (~45 km) | [Open-Meteo Air Quality API docs](https://open-meteo.com/en/docs/air-quality-api) |
 | Open-Meteo free use | under 10,000 calls a day, 5,000 an hour, 600 a minute; non-commercial | [Open-Meteo terms](https://open-meteo.com/en/terms) |
 | OpenAQ needs a key | yes, for API v3 | [OpenAQ API key docs](https://docs.openaq.org/using-the-api/api-key) |
@@ -435,9 +460,11 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m uvicorn backend.api:app --host 127.0.0.1 --port 8000
 ```
 
-**It works offline.** `data/demo/` holds a snapshot of every input, so the app runs without
-internet; only the basemap tiles need it. With internet, the app moves on to live data on the first
-request after each hour. Run with `$env:AEROTWIN_LIVE = "0"` to stay on the snapshot.
+**The model works without the data feeds.** `data/demo/` holds a snapshot of every input, so the
+server builds the model even when CAMS, the weather or OpenStreetMap can't be reached. The browser
+still needs internet for the basemap tiles and the map, chart and animation libraries, which load
+from public CDNs. With internet, the app moves on to live data on the first request after each hour.
+Run with `$env:AEROTWIN_LIVE = "0"` to stay on the snapshot.
 
 **Real station data.** Get a free key at https://explore.openaq.org/register, then:
 
@@ -501,7 +528,7 @@ How the app behaves there:
 | Charts | **Chart.js 4.4** | The 72-hour chart with its 90% band, and the sensor charts |
 | Line figure | **Hairline** kernel (MIT) | The isometric line drawing on the map's loading screen and empty panel |
 | Tests | Python **unittest** (28 tests) | AQI breakpoints, kriging, alerts and their tiers, the planner, the simulation, the API |
-| Checks | Headless Chrome via **Playwright** | Layout, overlap and screenshot checks at four screen widths |
+| Checks | Headless Chrome via **Playwright** | During development: layout, overlap and screenshot checks at four screen widths (these scripts are not in the repository) |
 
 ## Project layout
 
@@ -525,14 +552,15 @@ How the app behaves there:
 | `frontend/img/episode/` | The 19 live-map frames the overview's scroll film plays |
 | `frontend/hairline/` | The line figure (Hairline kernel, MIT) |
 | `tests/test_core.py` | Unit tests |
-| `docs/` | Design review, pitch and demo script, original blueprint |
+| `docs/` | Design review, pitch and demo script, and the revised blueprint (v2) |
 
 ## Limitations and next steps
 
 - **Station data is simulated without a key.** Real OpenAQ data is one environment variable away,
   but the accuracy figures above come from the simulation.
-- **The road effect is the least certain number.** With 13 stations the model recovers about two
-  thirds of the true road effect in the simulation (see the results).
+- **The road effect is the least certain number.** In the simulation the model recovers about two
+  thirds of the true road effect, because with 13 stations a chance pattern in the data cancels
+  part of it (see the results).
 - **Mobility is a proxy.** Road density from OpenStreetMap stands in for traffic. Live traffic,
   construction and burning are not modelled.
 - **Regional gases.** PM10, NO2, O3, CO and SO2 come from CAMS at about 45 km, so they show the
@@ -560,9 +588,10 @@ How the app behaves there:
 
 **The idea is ours.** We chose Problem Statement 08. We came up with the approach: an honest range on
 every square, warnings in two tiers so the city does not cry wolf, and using the same uncertainty
-to decide where new sensors go. We wrote the original blueprint
-([docs/AeroTwin_AI_Blueprint_v2.docx](docs/AeroTwin_AI_Blueprint_v2.docx)), made the design
-decisions, and checked the results.
+to decide where new sensors go. We wrote the original blueprint (v1), made the
+design decisions, and checked the results. The revised blueprint in this repository
+([docs/AeroTwin_AI_Blueprint_v2.docx](docs/AeroTwin_AI_Blueprint_v2.docx)) came out of reviewing v1
+with AI ([docs/DESIGN_REVIEW.md](docs/DESIGN_REVIEW.md)).
 
 **We used AI to research and to build it.**
 
@@ -576,7 +605,7 @@ decisions, and checked the results.
 | Part | Ours | Done with AI |
 |---|---|---|
 | Problem choice, idea and approach | Yes | No |
-| Original blueprint | Yes | Reviewed with AI |
+| Original blueprint (v1) | Yes | Reviewed with AI, which produced v2 |
 | Model design (what to estimate, the two-tier warnings, sensor planning) | Yes | Refined with AI |
 | Backend code (`backend/`) | Specified and reviewed it | Mostly written by AI |
 | Front end (`frontend/`) | Asked for each screen and redesign; judged the result | Mostly written by AI |

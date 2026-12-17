@@ -55,9 +55,16 @@ def main():
     b0, b1 = float(E.beta[0]), float(E.beta[1])
     p(f"- b0 = {b0:.3f}: stations read {pct(np.exp(b0) - 1)} above CAMS (true {SIM_TRUTH['calibration_b0']}: {pct(np.exp(SIM_TRUTH['calibration_b0']) - 1)})")
     p(f"- b1 = {b1:.3f}: the busiest square adds {pct(np.exp(b1) - 1)} (true {SIM_TRUTH['road_effect_b1']}: {pct(np.exp(SIM_TRUTH['road_effect_b1']) - 1)})")
+    if st["sim"] is not None:  # why the road effect comes out lower than the answer key
+        loc = st["sim"]["local"]
+        slope = float(np.polyfit(st["road"], loc, 1)[0])
+        p(f"- Simulated neighbourhood pattern vs road index at the {len(loc)} stations: correlation "
+          f"{np.corrcoef(loc, st['road'])[0, 1]:.2f}, slope {slope:.3f}; so the data itself shows a road effect "
+          f"of {SIM_TRUTH['road_effect_b1']} {slope:+.3f} = {SIM_TRUTH['road_effect_b1'] + slope:.3f}")
     p(f"- Residual decay tau = {E.tau:.1f} h")
     gp = E.gp.params()
-    p(f"- GP: {gp['kernel']}, length scale {gp['length_scale_km']} km, along-wind stretch {gp['along_wind_stretch']}, "
+    p(f"- GP: {gp['kernel']}, length scale {gp['length_scale_km']} km (candidates {min(E.gp.ELLS)}–{max(E.gp.ELLS)} km), "
+      f"along-wind stretch {gp['along_wind_stretch']} (candidates {', '.join(map(str, E.gp.ANISO))}), "
       f"nugget ratio {gp['nugget_ratio']}, {gp['selected_by']}")
     p(f"- Forecast spread source: {E.sd_source}")
 

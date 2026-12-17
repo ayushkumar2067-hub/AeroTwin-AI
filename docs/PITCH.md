@@ -24,7 +24,7 @@ It runs on free open data, on a laptop, today.
    the likelihood chose no stretch, and we say so rather than force one.
 3. **Sensor siting by information gain, weighted by who breathes it.** The planner picks the sites
    that remove the most uncertainty about children and patients, and proves it against the naive rule.
-4. **Two-tier warnings.** WARNING when the evidence is solid; VERIFY when it is only possible.
+4. **Two-tier warnings.** WARNING when going over the standard is likely; VERIFY when it is only possible.
    That reduces false alarms, the main reason people stop trusting alerts.
 5. **Every number is explained.** Drivers (regional, calibration, roads, local), provenance,
    validation and limitations all appear in the app.
@@ -39,7 +39,7 @@ It runs on free open data, on a laptop, today.
 | Who pays for sensors? | NCAP (National Clean Air Programme) already funds city monitoring. We turn that budget into a ranked, justified site list. |
 | How does the advisory reach a school? | A copy-ready English and Kannada message; next step is WhatsApp/SMS via a BBMP account. |
 | Other cities? | Change one bounding box. Any city with CAMS coverage and OSM data works. |
-| Without internet? | An offline snapshot is built in. |
+| Without internet? | The model keeps running on a built-in snapshot of its data. The map itself still needs internet for its tiles. |
 
 ## 5-minute demo script
 

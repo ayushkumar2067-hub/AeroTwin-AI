@@ -455,7 +455,7 @@
           <div class="faq__item"><h3>Where does the station data come from?</h3><p>CAMS air quality and weather from Open-Meteo, roads, schools and hospitals from OpenStreetMap, and CPCB readings through OpenAQ. All of them are free.</p></div>
           <div class="faq__item"><h3>Is it the official AQI?</h3><p>It is computed the official way: the highest CPCB sub-index of PM2.5 (from this model, at 1 km) and PM10, NO₂, ozone, CO and SO₂ (from CAMS, for the region). Only CPCB’s own stations publish the official figure.</p></div>
           <div class="faq__item"><h3>How sure is a forecast two days out?</h3><p>Less sure, and the map says so: the 90% range widens with lead time, set from a backtest of past runs.</p></div>
-          <div class="faq__item"><h3>What does AeroTwin AI need to run?</h3><p>Python and NumPy, on one laptop or as one Vercel function. The hourly update takes a few seconds, and a saved snapshot lets it run offline.</p></div>
+          <div class="faq__item"><h3>What does AeroTwin AI need to run?</h3><p>Python and NumPy, on one laptop or as one Vercel function. The hourly update takes a few seconds, and a saved snapshot keeps it working when the data feeds are down.</p></div>
         </div>
       </div>
     </div>

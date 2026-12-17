@@ -1384,7 +1384,7 @@ const GUIDE = [
     } },
   { id: "stations", scene: "stations", title: "Input 3: the 13 station readings",
     html: () => isSim()
-      ? `<p class="lead">Bengaluru has 13 official CPCB stations, the rings on the map. They are the only places where PM2.5 is actually measured. Every other square is flat: unknown.</p>
+      ? `<p class="lead">Our study area has 13 CPCB stations, the rings on the map. They are the only places where PM2.5 is actually measured. Every other square is flat: unknown.</p>
       <p>Their live readings come through OpenAQ, which needs a free key. This demo runs without one, so it makes <b>stand-in readings</b> at the same 13 places.</p>
       <div class="callout"><b>Why simulate?</b> Because then we know the right answer. Like a teacher who writes the answer key before setting the exam, we can check whether the model finds it.</div>`
       : `<p class="lead">These 13 rings are CPCB stations. They are the only places where PM2.5 is measured. Every other square is flat: unknown, until the model estimates it.</p>`,
